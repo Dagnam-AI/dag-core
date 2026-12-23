@@ -180,7 +180,8 @@ def _during_a_long_call(meddle: Callable[[list[str], "array.array[int]"], None])
     thread = threading.Thread(target=wait)
     thread.start()
     try:
-        engine.encode_text_into(texts, 20_000, 1, memoryview(out))
+        # `out` itself: a `memoryview` of it made here would lock it for the whole call.
+        engine.encode_text_into(texts, 20_000, 1, out)
     finally:
         done.set()
         thread.join()
@@ -198,6 +199,25 @@ def test_out_cannot_be_resized_during_the_call() -> None:
             out.append(0)
 
     _during_a_long_call(resize)
+
+
+@pytest.mark.parametrize("first", [["a"] * 4096, ["a" * 2**20]], ids=["rows", "bytes"])
+def test_a_chunk_ends_at_its_rows_or_bytes_of_text(first: list[str]) -> None:
+    # The next chunk cannot be read, so what is written by then is the first chunk.
+    out = _zeros(len(first) + 1)
+    with pytest.raises(UnicodeEncodeError):
+        engine.encode_text_into([*first, "\ud800"], 20_000, 1, out)
+    assert out[len(first) - 1] != 0
+
+
+def test_a_buffer_that_is_not_aligned_is_a_type_error_and_is_not_written() -> None:
+    # A `bytearray` starts aligned, so one byte in is not.
+    raw = bytearray(9)
+    with pytest.raises(TypeError, match="int32"):
+        engine.encode_text_into(["a"], 20_000, 2, memoryview(raw)[1:].cast("i"))
+    with pytest.raises(TypeError, match="float64"):
+        engine.assign_units_into("p", ["a"], memoryview(raw)[1:].cast("d"))
+    assert raw == bytearray(9)
 
 
 @pytest.mark.parametrize(

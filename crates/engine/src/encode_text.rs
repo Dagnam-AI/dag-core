@@ -90,13 +90,22 @@ pub fn token_ids(text: &str, vocab: u32) -> Result<impl Iterator<Item = i32> + '
     if !(2..=MAX_VOCAB).contains(&vocab) {
         return Err(EngineError::Vocab);
     }
+    Ok(ids_of(text, vocab))
+}
+
+/// [`token_ids`] of a `vocab` already checked.
+fn ids_of(text: &str, vocab: u32) -> impl Iterator<Item = i32> + '_ {
     let tokens = text.split(is_py_space).filter(|token| !token.is_empty());
     // At most `vocab - 1`, which is below 2**31: the sign bit is never set.
-    Ok(tokens.map(move |token| (crc32(token.as_bytes()) % (vocab - 1) + 1).cast_signed()))
+    tokens.map(move |token| (crc32(token.as_bytes()) % (vocab - 1) + 1).cast_signed())
 }
 
 /// Writes into `out`, `length` items per text, the ids of each text's first `length` tokens.
 /// `out` is zeroed by the caller: an item past a row's last token is not touched, so 0 pads.
+///
+/// The bindings do not call this: they use [`token_ids`] and [`pack_ids`], so as to hold no
+/// padding. It is the reference those are checked against (the crate's tests, the fuzz target);
+/// the wheel's own tests check the path that ships.
 ///
 /// # Errors
 ///
@@ -110,7 +119,7 @@ pub fn encode_text(
     check_encode_text(texts.len(), vocab, length, out.len())?;
     // A `length` of 0 leaves `out` empty, and a chunk size of 0 is not allowed.
     for (text, row) in texts.iter().zip(out.chunks_exact_mut(length.max(1))) {
-        for (item, id) in row.iter_mut().zip(token_ids(text, vocab)?) {
+        for (item, id) in row.iter_mut().zip(ids_of(text, vocab)) {
             *item = id;
         }
     }

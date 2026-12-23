@@ -35,12 +35,8 @@ pub fn assign_units(prefix: &str, identities: &[&str], out: &mut [f64]) -> Resul
     let seeded = Sha256::new_with_prefix(prefix);
     for (identity, unit) in identities.iter().zip(out) {
         let digest: [u8; 32] = seeded.clone().chain_update(identity).finalize().into();
-        // The first 8 bytes, big-endian.
-        let word = digest
-            .iter()
-            .take(8)
-            .fold(0, |word, &byte| word << 8 | u64::from(byte));
-        *unit = unit_fraction(word);
+        let [b0, b1, b2, b3, b4, b5, b6, b7, ..] = digest;
+        *unit = unit_fraction(u64::from_be_bytes([b0, b1, b2, b3, b4, b5, b6, b7]));
     }
     Ok(())
 }

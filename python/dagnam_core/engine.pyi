@@ -20,7 +20,7 @@ def encode_text_into(texts: Sequence[str], vocab: int, length: int, out: Buffer)
     wrong buffer; `ValueError` for a wrong size or `vocab`; `OverflowError` for a negative
     `length`, or a `length` or `vocab` that 64 bits do not hold; `MemoryError` if there is no room
     to work in; `UnicodeEncodeError`, with an empty `object`, for a text that is not UTF-8 (a lone
-    surrogate), in which case `out` may be partly written and must not be used.
+    surrogate). After either of the last two, `out` may be partly written and must not be used.
 
     The texts are read a chunk at a time (at most 4,096, and about 1 MiB of text or one longer
     text), and at most 262,144 ids are held, however long a row is. A text that is not ASCII is
@@ -39,6 +39,7 @@ def assign_units_into(prefix: str, identities: Sequence[str], out: Buffer) -> No
     `TypeError` for a `prefix` that is not a `str`, identities that are not a sequence of `str` (a
     bare `str` is refused) and a wrong buffer; `ValueError` for a wrong size; `MemoryError` if
     there is no room to work in; `UnicodeEncodeError`, with an empty `object`, for a prefix or
-    identity that is not UTF-8 (a lone surrogate), in which case `out` may be partly written and
-    must not be used. The chunks, the copies, the GIL and Ctrl+C are as in `encode_text_into`.
+    identity that is not UTF-8 (a lone surrogate). After either of the last two, `out` may be
+    partly written and must not be used. The chunks, the copies, the GIL and Ctrl+C are as in
+    `encode_text_into`.
     """

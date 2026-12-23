@@ -35,8 +35,8 @@ binding changes meaning, and the consuming packages check it. `dagnam_core.engin
 the same for the engine bindings.
 
 `engine.encode_text_into(texts, vocab, length, out)` hash-tokenises a column of texts into the
-caller's int32 buffer, one row of `length` ids per text (`python/dagnam_core/engine.pyi` states
-the rule). `engine.assign_units_into(prefix, identities, out)` writes the fixed number in `[0, 1]`
+caller's int32 buffer, one row of `length` ids per text; the caller zeroes that buffer, because
+only the ids are written and the zeros pad (`python/dagnam_core/engine.pyi` states the rule). `engine.assign_units_into(prefix, identities, out)` writes the fixed number in `[0, 1]`
 that decides which part of a split a row falls in, from the SHA-256 of `prefix + identity`. The
 reference of both is `scripts/gen_engine_corpus.py`.
 

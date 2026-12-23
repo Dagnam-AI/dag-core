@@ -1,4 +1,6 @@
 use std::hint::black_box;
+use std::sync::mpsc;
+use std::time::Duration;
 
 use dagnam_engine::{
     EngineError, Run, check_encode_text, crc32, encode_text, is_py_space, pack_ids, token_ids,
@@ -101,8 +103,20 @@ fn token_ids_are_the_ids_of_a_row_without_its_padding() {
     assert!(matches!(token_ids("a", 1), Err(EngineError::Vocab)));
 }
 
-/// `texts` placed by [`pack_ids`] into an `out` of -1, and the runs of every call.
-fn packed(texts: &[&str], length: usize, room: usize) -> (Vec<i32>, Vec<Vec<Run>>) {
+/// What [`packed`] gives: `out`, and the runs of every call.
+type Packed = (Vec<i32>, Vec<Vec<Run>>);
+
+/// `texts` placed by [`pack_ids`] into an `out` of -1. On a thread of its own, so that a loop
+/// that never ends fails the test instead of hanging it. (The test binary's exit ends it.)
+fn packed(texts: &'static [&'static str], length: usize, room: usize) -> Packed {
+    let (sender, receiver) = mpsc::channel();
+    std::thread::spawn(move || sender.send(pack(texts, length, room)));
+    receiver
+        .recv_timeout(Duration::from_secs(10))
+        .expect("pack_ids did not finish")
+}
+
+fn pack(texts: &[&str], length: usize, room: usize) -> Packed {
     let mut out = vec![-1; texts.len() * length];
     let mut rows = texts.iter().enumerate().map(|(row, text)| {
         let ids = token_ids(text, 20_000).unwrap();
@@ -128,19 +142,19 @@ fn packed(texts: &[&str], length: usize, room: usize) -> (Vec<i32>, Vec<Vec<Run>
 
 #[test]
 fn packed_ids_land_where_encode_text_writes_them_whatever_the_room() {
-    let texts = ["a b c d e", "", "f", "g h i", "j k l", "  "];
+    const TEXTS: &[&str] = &["a b c d e", "", "f", "g h i", "j k l", "  "];
     let mut expected = [-1; 18];
-    encode_text(&texts, 20_000, 3, &mut expected).unwrap();
+    encode_text(TEXTS, 20_000, 3, &mut expected).unwrap();
     for room in [0, 1, 2, 3, 4, 7, 100] {
-        assert_eq!(packed(&texts, 3, room).0, expected, "room {room}");
+        assert_eq!(packed(TEXTS, 3, room).0, expected, "room {room}");
     }
 }
 
 #[test]
 fn full_neighbouring_rows_are_one_run_and_others_are_one_each() {
-    let (_, calls) = packed(&["a b", "c d", "e", "f g"], 2, 100);
+    let (_, calls) = packed(&["a b", "c d", "e", "", "f g"], 2, 100);
     let run = |at, len| Run { at, len };
-    assert_eq!(calls, [vec![run(0, 5), run(6, 2)]]);
+    assert_eq!(calls, [vec![run(0, 5), run(8, 2)]]);
     // A row the room cuts goes on where it stopped.
     let (_, calls) = packed(&["a b c"], 3, 2);
     assert_eq!(calls, [vec![run(0, 2)], vec![run(2, 1)]]);
