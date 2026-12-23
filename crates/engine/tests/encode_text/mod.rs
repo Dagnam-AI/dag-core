@@ -1,6 +1,8 @@
 use std::hint::black_box;
 
-use dagnam_engine::{EngineError, check_encode_text, crc32, encode_text, is_py_space};
+use dagnam_engine::{
+    EngineError, Run, check_encode_text, crc32, encode_text, is_py_space, pack_ids, token_ids,
+};
 use serde::Deserialize;
 
 use super::{assert_linear, quickest};
@@ -37,8 +39,7 @@ fn every_corpus_case_is_reproduced() {
     for line in lines {
         let case: Case = serde_json::from_str(line).unwrap();
         let texts: Vec<&str> = case.texts.iter().map(String::as_str).collect();
-        // Not zeros: every item, padding included, has to be written.
-        let mut out = vec![-1; texts.len() * case.length];
+        let mut out = vec![0; texts.len() * case.length];
         encode_text(&texts, case.vocab, case.length, &mut out).unwrap();
         assert_eq!(out, case.ids.concat(), "{}", case.name);
     }
@@ -87,6 +88,62 @@ fn the_vocabulary_is_from_2_to_2_to_the_31() {
 fn a_length_of_0_or_no_texts_writes_nothing() {
     assert_eq!(encode_text(&["a b"], 100, 0, &mut []), Ok(()));
     assert_eq!(encode_text(&[], 100, 8, &mut []), Ok(()));
+}
+
+#[test]
+fn token_ids_are_the_ids_of_a_row_without_its_padding() {
+    let mut out = [-1; 5];
+    encode_text(&[" a b\u{3000}c "], 20_000, 5, &mut out).unwrap();
+    let ids: Vec<i32> = token_ids(" a b\u{3000}c ", 20_000).unwrap().collect();
+    assert_eq!(ids, out[..3]);
+    // What is past the last token is the caller's.
+    assert_eq!(out[3..], [-1, -1]);
+    assert!(matches!(token_ids("a", 1), Err(EngineError::Vocab)));
+}
+
+/// `texts` placed by [`pack_ids`] into an `out` of -1, and the runs of every call.
+fn packed(texts: &[&str], length: usize, room: usize) -> (Vec<i32>, Vec<Vec<Run>>) {
+    let mut out = vec![-1; texts.len() * length];
+    let mut rows = texts.iter().enumerate().map(|(row, text)| {
+        let ids = token_ids(text, 20_000).unwrap();
+        (row * length, ids.take(length))
+    });
+    let (mut open, mut runs, mut calls) = (None, Vec::new(), Vec::new());
+    let mut ids = Vec::new();
+    loop {
+        let more = pack_ids(&mut rows, &mut open, room, &mut ids, &mut runs);
+        assert!(ids.len() <= room.max(1));
+        let mut rest = ids.as_slice();
+        for run in &runs {
+            let (part, after) = rest.split_at(run.len);
+            out[run.at..run.at + run.len].copy_from_slice(part);
+            rest = after;
+        }
+        calls.push(runs.clone());
+        if !more {
+            return (out, calls);
+        }
+    }
+}
+
+#[test]
+fn packed_ids_land_where_encode_text_writes_them_whatever_the_room() {
+    let texts = ["a b c d e", "", "f", "g h i", "j k l", "  "];
+    let mut expected = [-1; 18];
+    encode_text(&texts, 20_000, 3, &mut expected).unwrap();
+    for room in [0, 1, 2, 3, 4, 7, 100] {
+        assert_eq!(packed(&texts, 3, room).0, expected, "room {room}");
+    }
+}
+
+#[test]
+fn full_neighbouring_rows_are_one_run_and_others_are_one_each() {
+    let (_, calls) = packed(&["a b", "c d", "e", "f g"], 2, 100);
+    let run = |at, len| Run { at, len };
+    assert_eq!(calls, [vec![run(0, 5), run(6, 2)]]);
+    // A row the room cuts goes on where it stopped.
+    let (_, calls) = packed(&["a b c"], 3, 2);
+    assert_eq!(calls, [vec![run(0, 2)], vec![run(2, 1)]]);
 }
 
 #[test]

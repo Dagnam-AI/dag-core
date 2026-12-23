@@ -1,12 +1,13 @@
 //! `encode_text` on arbitrary texts and numbers: it returns, refuses exactly the vocabularies
-//! outside 2 to 2**31, and writes every item: the ids of the tokens, then 0.
+//! outside 2 to 2**31, writes the ids of the tokens and nothing else, and `pack_ids` places the
+//! same ids whatever its room.
 #![no_main]
 
-use dagnam_engine::{EngineError, encode_text, is_py_space};
+use dagnam_engine::{EngineError, encode_text, is_py_space, pack_ids, token_ids};
 use libfuzzer_sys::fuzz_target;
 
 /// The most texts one input holds, and one past the longest row: enough to reach every branch,
-/// small enough that a run does not spend its time on zeros.
+/// small enough that a run does not spend its time on padding.
 const MOST_TEXTS: usize = 256;
 const LENGTHS: usize = 257;
 
@@ -34,11 +35,32 @@ fuzz_target!(|data: &[u8]| {
             .filter(|token| !token.is_empty())
             .take(length)
             .count();
-        let (ids, padding) = row.split_at(tokens);
+        let (ids, rest) = row.split_at(tokens);
         assert!(
             ids.iter().all(|&id| id > 0 && id.cast_unsigned() < vocab),
             "an id outside 1..vocab"
         );
-        assert!(padding.iter().all(|&id| id == 0), "padding is not 0");
+        assert!(rest.iter().all(|&id| id == -1), "wrote past the last token");
     }
+
+    // The room of one call, from the input too.
+    let room = usize::from(head[0]) % 64 + 1;
+    let mut rows = texts.iter().enumerate().map(|(row, text)| {
+        let ids = token_ids(text, vocab).expect("checked above");
+        (row * length, ids.take(length))
+    });
+    let (mut open, mut ids, mut runs) = (None, Vec::new(), Vec::new());
+    let mut packed = vec![-1; out.len()];
+    let mut more = true;
+    while more {
+        more = pack_ids(&mut rows, &mut open, room, &mut ids, &mut runs);
+        assert!(ids.len() <= room, "more ids than there is room for");
+        let mut rest = ids.as_slice();
+        for run in &runs {
+            let (part, after) = rest.split_at(run.len);
+            packed[run.at..run.at + run.len].copy_from_slice(part);
+            rest = after;
+        }
+    }
+    assert_eq!(packed, out);
 });

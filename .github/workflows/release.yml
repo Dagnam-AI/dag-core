@@ -219,11 +219,12 @@ jobs:
           "$RUNNER_TEMP/smoke/bin/python" -c '
           import sys
           import dagnam_core
-          from dagnam_core import hygiene
+          from dagnam_core import engine, hygiene
           assert dagnam_core.__version__ == sys.argv[1], dagnam_core.__version__
           assert hygiene.CORE_API == 3
           assert hygiene.UNICODE_SUPPORTED
           assert hygiene.findings("mail a@b.co now") == [(5, 11, "PII_EMAIL")]
+          assert engine.ENGINE_API == 1
           ' "${GITHUB_REF_NAME#core/v}"
 
   publish-pypi:

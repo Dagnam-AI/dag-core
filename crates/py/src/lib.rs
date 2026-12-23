@@ -1,9 +1,9 @@
 //! Python bindings for the Dagnam core. The only crate that names Python.
 //!
 //! Every binding extracts owned Rust values first, releases the GIL around the call into the
-//! pure crate, and builds its result afterwards (the engine's bindings do so a chunk of rows at a
-//! time, see `chunks`: they borrow the texts from their `str` objects and write into the caller's
-//! buffer, so the batch is never held twice). No binding formats its input into an error, a
+//! pure crate, and builds its result afterwards (the engine's bindings do so a bounded chunk at a
+//! time and write into the caller's buffer, leaving no copy of a text in its `str`; see
+//! `chunks`). No binding formats its input into an error, a
 //! log or a panic message: the only text an error carries is a fixed message (plus the number a
 //! threshold was refused for, or the numbers of a limit a batch passed), a value of the wrong type is
 //! reported by `PyO3` by type name, and
@@ -56,11 +56,20 @@ fn utf8(text: &Bound<'_, PyString>) -> PyResult<String> {
     borrow_utf8(text).map(str::to_owned)
 }
 
-/// As [`utf8`], borrowed from the `str` object.
+/// As [`utf8`], borrowed from the `str` object (which keeps the UTF-8 of a text that is not
+/// ASCII for as long as it lives).
 fn borrow_utf8<'a>(text: &'a Bound<'_, PyString>) -> PyResult<&'a str> {
-    text.to_str().map_err(|_| {
-        PyUnicodeEncodeError::new_err(("utf-8", "", 0_usize, 0_usize, "surrogates not allowed"))
-    })
+    text.to_str()
+        .map_err(|error| surrogates_without_text(text.py(), error))
+}
+
+/// A `UnicodeEncodeError` is raised again without the text it holds; any other error, a
+/// `MemoryError` for one, stays itself.
+fn surrogates_without_text(py: Python<'_>, error: PyErr) -> PyErr {
+    if !error.is_instance_of::<PyUnicodeEncodeError>(py) {
+        return error;
+    }
+    PyUnicodeEncodeError::new_err(("utf-8", "", 0_usize, 0_usize, "surrogates not allowed"))
 }
 
 /// The compiled module, imported by `dagnam_core.hygiene` and `dagnam_core.engine`.
@@ -72,10 +81,10 @@ mod _native {
     use pyo3::prelude::*;
     use pyo3::types::{PyList, PyModule, PySequence, PyString, PyTuple};
 
-    use super::chunks::{fill, refused, writable};
+    use super::chunks::{FLOAT64, INT32, fill_ids, fill_units, refused, with_text, writable};
     use super::{
         Batch, CHUNK, Limits, NearDedupLimitError, SELECTION, Selection, Shared, UnicodeVersion,
-        borrow_utf8, utf8, version,
+        utf8, version,
     };
 
     /// Bumped when any binding changes meaning; the Python caller compares it with the value it was written against.
@@ -262,14 +271,16 @@ mod _native {
     ) -> PyResult<()> {
         // The `str` objects, not their texts. (A bare `str` is refused: it is no `Vec`.)
         let texts = texts.extract::<Vec<Bound<'_, PyString>>>()?;
-        let buffer = writable::<i32>(out, "int32")?;
+        // Held until the call returns, so that `out` stays as it was checked.
+        let out = writable::<i32>(out, INT32)?;
         // A number no `u32` holds is as wrong a vocabulary as 0 is.
         let vocab = u32::try_from(vocab).unwrap_or(0);
-        dagnam_engine::check_encode_text(texts.len(), vocab, length, buffer.item_count())
+        dagnam_engine::check_encode_text(texts.len(), vocab, length, out.item_count())
             .map_err(refused)?;
-        fill(py, &texts, out, "i", length, |chunk, ids| {
-            dagnam_engine::encode_text(chunk, vocab, length, ids)
-        })
+        if out.item_count() == 0 {
+            return Ok(());
+        }
+        fill_ids(py, &texts, &out, vocab, length)
     }
 
     /// Writes each identity's number under `prefix` into `out`: see `dagnam_core.engine`.
@@ -280,14 +291,15 @@ mod _native {
         identities: &Bound<'_, PyAny>,
         out: &Bound<'_, PyAny>,
     ) -> PyResult<()> {
-        let prefix = borrow_utf8(prefix)?;
         let identities = identities.extract::<Vec<Bound<'_, PyString>>>()?;
-        let buffer = writable::<f64>(out, "float64")?;
-        if buffer.item_count() != identities.len() {
+        let out = writable::<f64>(out, FLOAT64)?;
+        if out.item_count() != identities.len() {
             return Err(refused(EngineError::Identities));
         }
-        fill(py, &identities, out, "d", 1, |chunk, units| {
-            dagnam_engine::assign_units(prefix, chunk, units)
+        with_text(prefix, |prefix| {
+            fill_units(py, &identities, &out, |chunk, units| {
+                dagnam_engine::assign_units(prefix, chunk, units)
+            })
         })
     }
 }

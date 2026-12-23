@@ -8,7 +8,9 @@ mod assign_units;
 mod encode_text;
 
 pub use assign_units::{assign_units, unit_fraction};
-pub use encode_text::{check_encode_text, crc32, encode_text, is_py_space};
+pub use encode_text::{
+    Run, check_encode_text, crc32, encode_text, is_py_space, pack_ids, token_ids,
+};
 
 /// Why a call was refused. No variant and no message holds input.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

@@ -80,8 +80,23 @@ pub fn check_encode_text(
     Ok(())
 }
 
-/// Fills `out`, `length` items per text, with the ids of each text's first `length` tokens,
-/// padded with 0. Every item is written.
+/// The ids of the tokens of `text`, in order: what [`encode_text`] writes into a row, for a
+/// caller that places them itself.
+///
+/// # Errors
+///
+/// [`EngineError::Vocab`] unless `vocab` is from 2 to 2**31.
+pub fn token_ids(text: &str, vocab: u32) -> Result<impl Iterator<Item = i32> + '_, EngineError> {
+    if !(2..=MAX_VOCAB).contains(&vocab) {
+        return Err(EngineError::Vocab);
+    }
+    let tokens = text.split(is_py_space).filter(|token| !token.is_empty());
+    // At most `vocab - 1`, which is below 2**31: the sign bit is never set.
+    Ok(tokens.map(move |token| (crc32(token.as_bytes()) % (vocab - 1) + 1).cast_signed()))
+}
+
+/// Writes into `out`, `length` items per text, the ids of each text's first `length` tokens.
+/// `out` is zeroed by the caller: an item past a row's last token is not touched, so 0 pads.
 ///
 /// # Errors
 ///
@@ -95,13 +110,58 @@ pub fn encode_text(
     check_encode_text(texts.len(), vocab, length, out.len())?;
     // A `length` of 0 leaves `out` empty, and a chunk size of 0 is not allowed.
     for (text, row) in texts.iter().zip(out.chunks_exact_mut(length.max(1))) {
-        let mut tokens = text.split(is_py_space).filter(|token| !token.is_empty());
-        for id in row {
-            // At most `vocab - 1`, which is below 2**31: the sign bit is never set.
-            *id = tokens.next().map_or(0, |token| {
-                (crc32(token.as_bytes()) % (vocab - 1) + 1).cast_signed()
-            });
+        for (item, id) in row.iter_mut().zip(token_ids(text, vocab)?) {
+            *item = id;
         }
     }
     Ok(())
+}
+
+/// A stretch of packed ids: `len` of them, which go to `at..at + len` of `out`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Run {
+    /// The index in `out` of the first.
+    pub at: usize,
+    /// How many.
+    pub len: usize,
+}
+
+/// Packs the ids of `rows` (each with the place of its first item in `out`) one after another
+/// into `ids`, at most `room` of them, so that a caller holds no padding and never a whole long
+/// row; `runs` says where they go, full neighbouring rows as one run. `open` keeps the row that
+/// did not end, from one call to the next. `false` once every row is packed.
+pub fn pack_ids<I: Iterator<Item = i32>>(
+    rows: &mut impl Iterator<Item = (usize, I)>,
+    open: &mut Option<(usize, I)>,
+    room: usize,
+    ids: &mut Vec<i32>,
+    runs: &mut Vec<Run>,
+) -> bool {
+    ids.clear();
+    runs.clear();
+    // No room at all would never end.
+    let room = room.max(1);
+    while ids.len() < room {
+        let Some((at, row)) = open else {
+            *open = rows.next();
+            if open.is_none() {
+                return false;
+            }
+            continue;
+        };
+        let wanted = room - ids.len();
+        let had = ids.len();
+        row.by_ref().take(wanted).for_each(|id| ids.push(id));
+        let len = ids.len() - had;
+        match runs.last_mut() {
+            Some(run) if run.at + run.len == *at => run.len += len,
+            _ if len > 0 => runs.push(Run { at: *at, len }),
+            _ => {}
+        }
+        *at += len;
+        if len < wanted {
+            *open = None;
+        }
+    }
+    true
 }

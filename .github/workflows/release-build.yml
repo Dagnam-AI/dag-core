@@ -386,12 +386,13 @@ jobs:
           import os
           import dagnam_core
           try:
-              from dagnam_core import hygiene
+              from dagnam_core import engine, hygiene
           except ImportError:
               assert os.environ["EXPECT"] == "stub", "a native wheel was expected"
           else:
               assert os.environ["EXPECT"] == "native", "the stub was expected"
               assert hygiene.CORE_API == 3 and hygiene.UNICODE_SUPPORTED
+              assert engine.ENGINE_API == 1
           print("ok", os.environ["EXPECT"], dagnam_core.__version__)
           '
           done
