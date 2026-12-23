@@ -4,6 +4,7 @@ The peak resident set of the process is the figure a caller pays: it holds the R
 Python result together. A process is started per case because a peak cannot be reset.
 """
 
+import dataclasses
 import subprocess
 import sys
 from typing import Any
@@ -119,4 +120,35 @@ def test_three_thousand_identical_texts_stay_near_the_size_of_their_result() -> 
         "texts = ['a b c d'] * 3000",
         "hygiene.near_duplicates(texts, 0.9)",
     )
+    assert after - before < per_pair * 1.35 * pairs + 32 * 1024 * 1024
+
+
+@dataclasses.dataclass(frozen=True, slots=True)
+class _Pair:
+    """The shape of the object a caller makes of a pair: three slots."""
+
+    kept: int
+    duplicate: int
+    similarity: float
+
+
+_PAIR_IN_THE_PROBE = """
+import dataclasses
+
+@dataclasses.dataclass(frozen=True, slots=True)
+class Pair:
+    kept: int
+    duplicate: int
+    similarity: float
+
+texts = ['a b c d'] * 3000
+"""
+
+
+def test_pairs_built_by_the_caller_cost_no_tuple_beside_them() -> None:
+    # The same 4,498,500 pairs, each handed to `pair`. A pair is then the caller's object and its
+    # slot in the list; a 3-tuple kept beside it (72 bytes or more) would pass this budget.
+    pairs = 4_498_500
+    per_pair = sys.getsizeof(_Pair(0, 0, 0.0)) + 8
+    before, after = _peaks(_PAIR_IN_THE_PROBE, "hygiene.near_duplicates(texts, 0.9, pair=Pair)")
     assert after - before < per_pair * 1.35 * pairs + 32 * 1024 * 1024
