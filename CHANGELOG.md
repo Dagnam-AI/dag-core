@@ -5,6 +5,15 @@ All notable changes to `dagnam-core` are listed here, newest first. The version 
 
 ## Unreleased
 
+- New: `dagnam_core.engine`, the loops over a dataset column, with its own contract version,
+  `engine.ENGINE_API` (1). `engine.encode_text_into(texts, vocab, length, out)` writes the
+  hash-token ids of `texts` into a caller's int32 buffer of `len(texts) * length` items: a token
+  is what `str.split()` gives, its id is `crc32(utf-8 token) % (vocab - 1) + 1`, and 0 pads. It
+  releases the GIL while it computes a chunk of 4,096 rows and sees a Ctrl+C between chunks. A
+  text with a lone surrogate raises a `UnicodeEncodeError` that holds no text. In the stub wheel
+  `import dagnam_core.engine` raises `ImportError`, as `hygiene` does.
+- Rust: the new crate `dagnam-engine` (`encode_text`, `check_encode_text`, `crc32`,
+  `is_py_space`, `EngineError`).
 - `hygiene.near_duplicates` takes an optional keyword, `pair`: each verified pair is then
   `pair(earlier, later, similarity)` in place of a 3-tuple, in the same order and with the same
   shared `int` and `float` objects, and no tuple is made for it. An exception from `pair`

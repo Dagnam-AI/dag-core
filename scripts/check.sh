@@ -63,6 +63,9 @@ fi
 
 shellcheck scripts/*.sh
 
+# scripts/gen_engine_corpus.py writes the engine's corpus with the standard library; its `--check`
+# pins the file the Rust and wheel tests read.
+#
 # scripts/gen_py_classes.py is linted and type-checked here, and its `--check` runs under this
 # venv's interpreter, Python 3.12 (Unicode 15.0): the 15.0 table and its corpus/classes.jsonl line
 # are what that interpreter writes. The 15.1 and 16.0 tables need 3.13 and 3.14, which the gate
@@ -72,6 +75,7 @@ shellcheck scripts/*.sh
 .venv-gate/bin/ruff check python tests scripts .github/scripts
 .venv-gate/bin/ruff format --check python tests scripts .github/scripts
 .venv-gate/bin/python scripts/gen_py_classes.py --check
+.venv-gate/bin/python scripts/gen_engine_corpus.py --check
 rm -rf target/wheels
 .venv-gate/bin/maturin build --locked --release --out target/wheels
 uv pip install --python .venv-gate --force-reinstall target/wheels/dagnam_core-*.whl

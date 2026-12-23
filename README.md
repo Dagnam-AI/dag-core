@@ -34,6 +34,10 @@ Releases: [RELEASE.md](RELEASE.md), [CHANGELOG.md](CHANGELOG.md).
 binding changes meaning, and the consuming packages check it. `dagnam_core.engine.ENGINE_API` is
 the same for the engine bindings.
 
+`engine.encode_text_into(texts, vocab, length, out)` hash-tokenises a column of texts into the
+caller's int32 buffer, one row of `length` ids per text (`python/dagnam_core/engine.pyi` states
+the rule). Its reference is `scripts/gen_engine_corpus.py`.
+
 The character classes (`\w`, `\d`, `\s`) follow the Unicode database of the interpreter, as
 Python's `re` does: the core ships the tables of Unicode 15.0.0, 15.1.0 and 16.0.0 (CPython 3.12,
 3.13, 3.14 and 3.14t) and selects the one matching `unicodedata.unidata_version` at import.

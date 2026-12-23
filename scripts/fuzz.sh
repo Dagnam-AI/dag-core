@@ -10,7 +10,7 @@ export PATH="$HOME/.cargo/bin:$PATH"
 
 seconds="${FUZZ_SECONDS:-300}"
 read -r -a wrapper <<<"${FUZZ_WRAPPER:-}"
-targets=(findings near_duplicates)
+targets=(findings near_duplicates engine_encode_text)
 status=0
 summary=""
 for target in "${targets[@]}"; do

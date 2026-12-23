@@ -1,7 +1,9 @@
 //! Python bindings for the Dagnam core. The only crate that names Python.
 //!
 //! Every binding extracts owned Rust values first, releases the GIL around the call into the
-//! pure crate, and builds its result afterwards. No binding formats its input into an error, a
+//! pure crate, and builds its result afterwards (`encode_text_into` does so a chunk of rows at a
+//! time: it borrows the texts from their `str` objects and writes into the caller's buffer, so the
+//! batch is never held twice). No binding formats its input into an error, a
 //! log or a panic message: the only text an error carries is a fixed message (plus the number a
 //! threshold was refused for, or the numbers of a limit a batch passed), a value of the wrong type is
 //! reported by `PyO3` by type name, and
@@ -49,7 +51,12 @@ fn version() -> PyResult<UnicodeVersion> {
 
 /// The text of a Python `str`, owned; a lone surrogate raises a `UnicodeEncodeError` without the text.
 fn utf8(text: &Bound<'_, PyString>) -> PyResult<String> {
-    text.to_str().map(str::to_owned).map_err(|_| {
+    borrow_utf8(text).map(str::to_owned)
+}
+
+/// As [`utf8`], borrowed from the `str` object.
+fn borrow_utf8<'a>(text: &'a Bound<'_, PyString>) -> PyResult<&'a str> {
+    text.to_str().map_err(|_| {
         PyUnicodeEncodeError::new_err(("utf-8", "", 0_usize, 0_usize, "surrogates not allowed"))
     })
 }
@@ -57,14 +64,16 @@ fn utf8(text: &Bound<'_, PyString>) -> PyResult<String> {
 /// The compiled module, imported by `dagnam_core.hygiene` and `dagnam_core.engine`.
 #[pymodule]
 mod _native {
+    use dagnam_engine::EngineError;
     use dagnam_hygiene::NearDedupError;
+    use pyo3::buffer::PyBuffer;
     use pyo3::exceptions::{PyTypeError, PyValueError};
     use pyo3::prelude::*;
-    use pyo3::types::{PyList, PyModule, PySequence, PyString, PyTuple};
+    use pyo3::types::{PyList, PyMemoryView, PyModule, PySequence, PySlice, PyString, PyTuple};
 
     use super::{
-        Batch, CHUNK, Limits, NearDedupLimitError, SELECTION, Selection, Shared, UnicodeVersion,
-        utf8, version,
+        Batch, CHUNK, ENGINE_CHUNK_ROWS, Limits, NearDedupLimitError, SELECTION, Selection, Shared,
+        UnicodeVersion, borrow_utf8, utf8, version,
     };
 
     /// Bumped when any binding changes meaning; the Python caller compares it with the value it was written against.
@@ -237,7 +246,66 @@ mod _native {
         }
         Ok((duplicates, pairs))
     }
+
+    /// Writes the token ids of `texts` into `out`, `length` per text: see `dagnam_core.engine`.
+    ///
+    /// It reads no character table, so it answers on any Unicode version.
+    #[pyfunction]
+    fn encode_text_into(
+        py: Python<'_>,
+        texts: &Bound<'_, PyAny>,
+        vocab: i64,
+        length: usize,
+        out: &Bound<'_, PyAny>,
+    ) -> PyResult<()> {
+        // The `str` objects, not their texts. (A bare `str` is refused: it is no `Vec`.)
+        let texts = texts.extract::<Vec<Bound<'_, PyString>>>()?;
+        // No buffer at all, another item type, read-only or strided: one `TypeError`.
+        let wrong_buffer =
+            || PyTypeError::new_err("out must be a writable, C-contiguous int32 buffer");
+        let buffer = PyBuffer::<i32>::get(out).map_err(|_| wrong_buffer())?;
+        if buffer.readonly() || !buffer.is_c_contiguous() {
+            return Err(wrong_buffer());
+        }
+        // A number no `u32` holds is as wrong a vocabulary as 0 is.
+        let vocab = u32::try_from(vocab).unwrap_or(0);
+        let refused = |error: EngineError| PyValueError::new_err(error.to_string());
+        dagnam_engine::check_encode_text(texts.len(), vocab, length, buffer.item_count())
+            .map_err(refused)?;
+        if buffer.item_count() == 0 {
+            return Ok(());
+        }
+        // PyO3's mutable slice of a buffer is deprecated as unsound, so each chunk is written
+        // through `copy_from_slice` on its own part of one flat int32 view of `out`.
+        let flat = PyMemoryView::from(out)?
+            .call_method1("cast", ("B",))?
+            .call_method1("cast", ("i",))?;
+        let mut ids = Vec::new();
+        for (index, chunk) in texts.chunks(ENGINE_CHUNK_ROWS).enumerate() {
+            let borrowed = chunk
+                .iter()
+                .map(borrow_utf8)
+                .collect::<PyResult<Vec<&str>>>()?;
+            ids.resize(chunk.len() * length, 0);
+            py.detach(|| dagnam_engine::encode_text(&borrowed, vocab, length, &mut ids))
+                .map_err(refused)?;
+            // Inside `out`, whose size was checked, so both ends fit an `isize`.
+            let start = index * ENGINE_CHUNK_ROWS * length;
+            let part = PySlice::new(
+                py,
+                start.cast_signed(),
+                (start + ids.len()).cast_signed(),
+                1,
+            );
+            PyBuffer::<i32>::get(&flat.get_item(part)?)?.copy_from_slice(py, &ids)?;
+            py.check_signals()?;
+        }
+        Ok(())
+    }
 }
+
+/// How many rows `encode_text_into` computes, and holds the ids of, at a time.
+const ENGINE_CHUNK_ROWS: usize = 4096;
 
 /// How many pairs are read from the core, and held in Rust, at a time.
 const CHUNK: usize = 1 << 16;

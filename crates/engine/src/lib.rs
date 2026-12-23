@@ -1,5 +1,32 @@
 //! The dataset engine: loops over a whole column of a dataset. No I/O and no Python.
+//!
+//! One module per function; each writes into a buffer its caller allocated, so a caller can hand
+//! in one chunk of rows at a time.
 #![forbid(unsafe_code)]
+
+mod encode_text;
+
+pub use encode_text::{check_encode_text, crc32, encode_text, is_py_space};
+
+/// Why a call was refused. No variant and no message holds input.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum EngineError {
+    /// `out` does not hold `len(texts) * length` items (or that product does not fit a `usize`).
+    Size,
+    /// `vocab` is not from 2 to 2**31.
+    Vocab,
+}
+
+impl std::fmt::Display for EngineError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(match self {
+            Self::Size => "out must hold len(texts) * length items",
+            Self::Vocab => "vocab must be from 2 to 2**31",
+        })
+    }
+}
+
+impl std::error::Error for EngineError {}
 
 /// The binding contract version of the engine, bumped whenever a binding changes meaning.
 /// The Python module exports it as `ENGINE_API`.

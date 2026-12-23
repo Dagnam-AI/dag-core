@@ -78,6 +78,10 @@ dependencies = [
 ]
 
 [[package]]
+name = "dagnam-engine"
+version = "0.1.0"
+
+[[package]]
 name = "dagnam-hygiene"
 version = "0.1.0"
 dependencies = [
@@ -89,6 +93,7 @@ dependencies = [
 name = "dagnam-hygiene-fuzz"
 version = "0.0.0"
 dependencies = [
+ "dagnam-engine",
  "dagnam-hygiene",
  "libfuzzer-sys",
 ]
