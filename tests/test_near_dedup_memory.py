@@ -50,13 +50,17 @@ if sys.platform == "win32":
         ):
             raise ctypes.WinError()
         return counters.PeakWorkingSetSize
+elif sys.platform == "linux":
+    # Not `ru_maxrss`: Linux keeps it across exec, so a child would start at the peak of the
+    # test process that spawned it, and growth under that peak would read as nothing.
+    def peak():
+        with open("/proc/self/status") as status:
+            return next(int(line.split()[1]) * 1024 for line in status if line.startswith("VmHWM:"))
 else:
     import resource
 
     def peak():
-        # Bytes on macOS, kibibytes on Linux.
-        rss = resource.getrusage(resource.RUSAGE_SELF).ru_maxrss
-        return rss if sys.platform == "darwin" else rss * 1024
+        return resource.getrusage(resource.RUSAGE_SELF).ru_maxrss  # bytes on macOS
 
 {setup}
 before = peak()
