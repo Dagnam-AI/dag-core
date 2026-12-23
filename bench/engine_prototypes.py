@@ -28,12 +28,15 @@ from dagnam.audit.thresholds import MAX_SEQ_LENGTH
 from dagnam.data import _polars_utils, assign, cache, sources
 from dagnam.data.dataset import DagnamDataset
 from dagnam.data.loaders.text_lm import build_lm_sequences
+from dagnam_contracts import hygiene
 
 try:
     from dagnam_core import engine
 except ImportError:
     engine = None
 
+# Contract 0.7 falls back to Python without a word, so a run records which one it timed.
+BACKEND = getattr(hygiene, "backend", lambda: "python")()
 MEMO_CAP = 65_536  # a hostile vocabulary cannot grow the memo past this
 L1_ID = "11111111-1111-4111-8111-111111111111"
 L2_ID = "9f0c2b6e-3d57-4a1a-8f2e-6b1d4c7a9e05"
@@ -177,7 +180,11 @@ def texts(n: int) -> list[str]:
 
 
 def write_export(path: Path, name: str, calls: int) -> None:
-    """S1: labelled 400-character prompts. S2: long system prompt and turns, JSON replies."""
+    """S1: labelled 400-character prompts. S2: long system prompt and turns, JSON replies.
+
+    `short` is S2 with a 600-character user turn, so that a row's byte bound fits the token budget.
+    Every row holds an email address and a phone number: the redactor's slower path.
+    """
     system = filler("", 3072)
     start = datetime(2026, 1, 1, tzinfo=UTC)
     with open(path, "w", encoding="utf-8") as out:
@@ -189,7 +196,7 @@ def write_export(path: Path, name: str, calls: int) -> None:
             else:
                 messages = [
                     {"role": "system", "content": system},
-                    {"role": "user", "content": filler(who, 1536)},
+                    {"role": "user", "content": filler(who, 600 if name == "short" else 1536)},
                 ]
                 # Free text inside one JSON member: a scan derives no rows for bare free text.
                 reply = filler(f"I have checked order {i}. ", 300 - len('{"reply": ""}'))
@@ -233,6 +240,22 @@ def clear_caches() -> None:
     """
     for cached in (normalize.normalize_template, redact._system, structure.student_tokens):
         cached.cache_clear()
+
+
+def check_over(over: Callable[[dict[str, Any], int], bool], budget: int) -> None:
+    """Exit unless `over` and its fix give both answers: S2 and `short` rows all answer `False`."""
+    system = {"role": "system", "content": "You answer briefly."}
+    answer = {"role": "assistant", "content": "ok"}
+
+    def row(text: str, head: tuple = (system,)) -> dict[str, Any]:
+        return {"messages": [*head, {"role": "user", "content": text}, answer]}
+
+    # The third row's byte bound is over the budget and its estimate, at most its bytes, is under.
+    rows = [row("hello"), row("word " * 4000), row("中文测试" * 125), row("word " * 4000, ())]
+    want = [False, True, False, True]
+    for name, call in (("current", over), ("over_budget_bounded", over_budget_bounded)):
+        if (found := [call(r, budget) for r in rows]) != want:
+            sys.exit(f"A1: {name} answers {found} on the fixed rows, not {want}")
 
 
 class Bench:
@@ -361,6 +384,7 @@ class Bench:
         rows = [redact.redact_built_row(row)[0] for row in self.built_rows(export)[1]]
         helper = getattr(derive, "_over_budget", None)  # the fix, in a checkout that holds it
         over = helper or (lambda row, limit: derive._row_tokens(row) > limit)
+        check_over(over, budget)
         return Case(
             rows,
             lambda items: [over(row, budget) for row in items],

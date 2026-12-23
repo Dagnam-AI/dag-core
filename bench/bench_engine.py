@@ -9,7 +9,8 @@ A case times `current` (the reference's own code), its fixes and `dagnam_core.en
 input, after checking that all of them agree. A command (L1, L2: `load_sources`; S1, S2:
 `scan_export`) is timed whole. `--screen` gives, per candidate, the most a port could save in its
 command; it can only drop a candidate, never admit one. The fixes, the inputs and the cases are in
-`engine_prototypes.py`. `--scale` shrinks every input (smoke runs only).
+`engine_prototypes.py`, what is reported in `engine_results.py`. `--scale` shrinks every input
+(smoke runs only).
 """
 
 import argparse
@@ -19,10 +20,7 @@ import importlib
 import importlib.metadata
 import itertools
 import json
-import os
 import platform
-import re
-import resource
 import subprocess
 import sys
 import tempfile
@@ -34,10 +32,13 @@ from pathlib import Path
 from typing import Any
 from unittest import mock
 
+import engine_results as report
+
 CASES = ("D1", "D2", "D3", "D4 factorize", "D4 encode", "D5", "D6")
-CASES += ("A1 S2", "A2 S1", "A2 S2", "A3 S1", "A3 S2", "A4 S2")
+CASES += ("A1 S2", "A1 short", "A2 S1", "A2 S2", "A3 S1", "A3 S2", "A4 S2")
 COMMANDS = ("L1", "L2", "S1", "S2")
 NEVER_PORTED = ("D5", "A2", "A4")  # one C call over bulk data: a port would have to repeat it
+NOTES = {"A3": " (not an engine function)", "D2": " (never ported alone)"}
 
 proto: Any = None  # `engine_prototypes`, imported once --reference is on `sys.path`
 
@@ -84,19 +85,6 @@ def time_case(key: str, case: Any, repeat: int) -> dict[str, Any]:
         "rust": times.get("rust"),
         "python": min([times["current"], *fixes.values()]),
     }
-
-
-def print_case(key: str, row: dict[str, Any]) -> None:
-    fix = f"{row['fix']:.4f} {row['fix_name']}" if row["fix_name"] else "none"
-    over = f"{row['current'] / row['fix']:.2f}x" if row["fix_name"] else "-"
-    rust, ratio, saved = "missing", "-", "-"
-    if row["rust"] is not None:
-        rust, ratio = f"{row['rust']:.4f}", f"{row['python'] / row['rust']:.2f}x"
-        saved = f"{row['python'] - row['rust']:.4f}"
-    print(f"{key:<14}{row['current']:>10.4f}  {fix:<32}{over:>8}{rust:>10}{ratio:>8}{saved:>10}")
-    for name, seconds in row["fixes"].items():
-        if name != row["fix_name"]:
-            print(f"{'':<26}{seconds:.4f} {name}")
 
 
 class Replay:
@@ -211,17 +199,19 @@ def screen_one(
 
 def screen(
     bench: Any, rows: dict[str, Any], want: Callable[[str], bool], args: argparse.Namespace
-) -> list[dict[str, Any]]:
+) -> tuple[list[dict[str, Any]], dict[str, str]]:
     """Keep a candidate only if its fixed Python costs 1 s, or 10% of its command."""
 
     def case_row(key: str) -> dict[str, Any]:
         if key not in rows:
             rows[key] = time_case(key, bench.case(key), args.repeat)
-            print_case(key, rows[key])
+            report.print_case(key, rows[key])
         return rows[key]
 
     out: list[dict[str, Any]] = []
+    commands: dict[str, set[str]] = defaultdict(set)
     for name, command, install, swap, per_row in screen_entries(rows):
+        commands[name].add(command)
         if not (want(name) or want(command)):
             continue
         if name == "D1":
@@ -253,11 +243,21 @@ def screen(
                 f" cost in command {row['cost']:.4f} ({row['cost'] / row['command']:.1%})"
             )
         print(f"    1 s: {'yes' if second else 'no'}, 10%: {'yes' if tenth else 'no'}")
+    verdicts: dict[str, str] = {}
     for name, keep in kept.items():
-        print(f"{name}: {'not dropped by the screen' if keep else 'dropped by the screen'}")
+        left = commands.get(name, set()) - {r["where"] for r in out if r["candidate"] == name}
+        if args.scale != 1.0:
+            verdict = "no verdict: a scaled run"
+        elif left:
+            verdict = f"no verdict: not run on {', '.join(sorted(left))}"
+        else:
+            verdict = "not dropped by the screen" if keep else "dropped by the screen"
+        verdicts[name] = verdict + NOTES.get(name, "")
+        print(f"{name}: {verdicts[name]}")
     for name in filter(want, NEVER_PORTED):
+        verdicts[name] = "never port"
         print(f"{name}: never port")
-    return out
+    return out, verdicts
 
 
 def stages(bench: Any, command: str) -> dict[str, float]:
@@ -315,22 +315,14 @@ def stages(bench: Any, command: str) -> dict[str, float]:
     return dict(totals)
 
 
-def peak_bytes() -> int:
-    if sys.platform == "darwin":
-        return resource.getrusage(resource.RUSAGE_SELF).ru_maxrss  # bytes there
-    # Linux: ru_maxrss carries the parent's peak across exec; VmHWM is this program's, in KiB.
-    status = Path("/proc/self/status").read_text(encoding="ascii")
-    return int(re.search(r"VmHWM:\s+(\d+)", status)[1]) * 1024
-
-
 def memory_child(bench: Any, key: str, name: str) -> int:
     case = bench.case(key)
     call = {"current": case.current, "rust": case.rust, **case.fixes}[name]
     proto.clear_caches()  # building the input may have filled them
     gc.collect()
-    before = peak_bytes()
+    before = report.peak_bytes()
     call(case.data)
-    print(json.dumps([before / 1e6, peak_bytes() / 1e6]))
+    print(json.dumps([before / 1e6, report.peak_bytes() / 1e6]))
     return 0
 
 
@@ -347,25 +339,13 @@ def memory(bench: Any, key: str, args: argparse.Namespace) -> dict[str, Any]:
         command += ["--child", f"{key}:{name}"]
         done = subprocess.run(command, check=True, stdout=subprocess.PIPE, text=True)
         before, peak = json.loads(done.stdout.splitlines()[-1])
-        found[name] = {"peak_mb": peak, "input_peak_mb": before}
-        note = "  (hidden under the input's own peak)" if peak <= before else ""
-        print(f"{key:<14}{name:<24}{peak:>9.1f} MB, input alone {before:.1f} MB{note}")
+        grew = peak - before
+        found[name] = {"peak_mb": peak, "input_peak_mb": before, "growth_mb": grew}
+        # Under the 2% the two paths are compared within, a difference cannot show.
+        note = "  (almost no growth: do not judge memory on this row)" if grew < 0.02 * peak else ""
+        line = f"{key:<14}{name:<24}{peak:>9.1f} MB, grew {grew:.1f} over {before:.1f}"
+        print(line + note)
     return found
-
-
-def checkout_sha(path: Path) -> str:
-    if not (path / ".git").exists():
-        return "not a git checkout (a plain export): take the sha from where it was made"
-    git = ["git", "-C", str(path)]
-    sha = subprocess.run([*git, "rev-parse", "HEAD"], capture_output=True, text=True, check=True)
-    dirty = subprocess.run(
-        [*git, "status", "--porcelain", "--", "dagnam"], capture_output=True, text=True, check=True
-    )
-    return sha.stdout.strip() + (" with uncommitted changes" if dirty.stdout else "")
-
-
-def load_average() -> str:
-    return " ".join(f"{x:.2f}" for x in os.getloadavg())
 
 
 def parse_args() -> argparse.Namespace:
@@ -401,18 +381,30 @@ def run(work: Path, args: argparse.Namespace, reference: Path) -> int:
         return only is None or key.split()[0] in only
 
     result: dict[str, Any] = {
-        "reference": checkout_sha(reference),
+        "reference": report.checkout_sha(reference),
+        "source": report.source_hash(reference),
         "python": platform.python_version(),
         "contracts": importlib.metadata.version("dagnam-contracts"),
+        "backend": proto.BACKEND,
         "engine": getattr(proto.engine, "ENGINE_API", None),
         "scale": args.scale,
-        "load": [load_average()],
+        "repeat": args.repeat,
+        "command_repeat": args.command_repeat,
+        "load": [report.load_average()],
         "cases": {},
         "commands": {},
     }
+    base = report.load_baseline(args.baseline, result) if args.baseline else None
+
+    def save() -> None:
+        if args.json:
+            args.json.write_text(json.dumps(result, indent=1), encoding="utf-8")
+
     print(f"load average at start: {result['load'][0]}")
     print(f"reference: {reference} at {result['reference']}")
+    print(f"dagnam source sha256: {result['source']}")
     print(f"python {result['python']}, dagnam-contracts {result['contracts']}")
+    print(f"dagnam_contracts.hygiene backend: {result['backend']}")
     print(f"dagnam_core.engine: {'missing' if proto.engine is None else proto.engine.__file__}")
 
     print(f"\nbest of {args.repeat}, scale {args.scale}, seconds")
@@ -422,7 +414,8 @@ def run(work: Path, args: argparse.Namespace, reference: Path) -> int:
     )
     for key in filter(want, CASES):
         result["cases"][key] = time_case(key, bench.case(key), args.repeat)
-        print_case(key, result["cases"][key])
+        report.print_case(key, result["cases"][key])
+    save()
 
     for name in filter(want, COMMANDS):
         call, outcome = bench.command(name)
@@ -430,31 +423,33 @@ def run(work: Path, args: argparse.Namespace, reference: Path) -> int:
         outcome(call())  # a scan that derives nothing stops the benchmark here
         result["commands"][name] = best_of(args.command_repeat, call)
         print(f"command {name}: {result['commands'][name]:.4f} s (best of {args.command_repeat})")
+    save()
 
     if args.screen:
-        result["screen"] = screen(bench, result["cases"], want, args)
+        result["screen"], result["verdicts"] = screen(bench, result["cases"], want, args)
+        save()
     if args.stages:
         result["stages"] = {n: stages(bench, n) for n in ("S1", "S2") if want(n)}
+        save()
     if args.memory:
-        print("\npeak resident memory of a fresh process")
-        result["memory"] = {key: memory(bench, key, args) for key in filter(want, CASES)}
+        print("\npeak resident memory of a fresh process, MB")
+        result["memory"] = {}
+        for key in filter(want, CASES):
+            result["memory"][key] = memory(bench, key, args)
+            save()
 
-    if args.baseline:
-        base = json.loads(args.baseline.read_text(encoding="utf-8"))
-        if base["scale"] != args.scale:
-            sys.exit(f"--baseline was run at scale {base['scale']}, this run at {args.scale}")
-        print(f"\nbaseline current / this current (baseline reference: {base['reference']})")
-        for key, row in result["cases"].items():
-            if key in base["cases"]:
-                print(f"    {key:<14}{base['cases'][key]['current'] / row['current']:.2f}x")
-        for key, seconds in result["commands"].items():
-            if key in base["commands"]:
-                print(f"    {key:<14}{base['commands'][key] / seconds:.2f}x")
+    if base:
+        fixes = {"D2": (proto.assign, "units"), "A1": (proto.derive, "_over_budget")}
+        missing = {
+            case: f"{module.__name__.rsplit('.', 1)[1]}.{name}"
+            for case, (module, name) in fixes.items()
+            if not hasattr(module, name)
+        }
+        report.print_baseline(base, result, missing)
 
-    result["load"].append(load_average())
+    result["load"].append(report.load_average())
     print(f"load average at end: {result['load'][1]}")
-    if args.json:
-        args.json.write_text(json.dumps(result, indent=1), encoding="utf-8")
+    save()
     return 0
 
 
