@@ -2,18 +2,19 @@
 
 import _thread
 import array
+import hashlib
 import json
 import threading
 import time
 import zlib
-from collections.abc import Buffer
+from collections.abc import Buffer, Callable
 from pathlib import Path
 from typing import Any, cast
 
 import pytest
 from dagnam_core import engine
 
-CORPUS = Path(__file__).resolve().parent.parent / "corpus" / "engine_encode_text.jsonl"
+CORPUS = Path(__file__).resolve().parent.parent / "corpus"
 
 
 def _zeros(items: int) -> "array.array[int]":
@@ -27,8 +28,14 @@ def _encode(texts: list[str], vocab: int, length: int) -> list[list[int]]:
     return [out[row * length : (row + 1) * length].tolist() for row in range(len(texts))]
 
 
-def _corpus() -> list[dict[str, Any]]:
-    lines = CORPUS.read_text(encoding="utf-8").split("\n")
+def _units(prefix: str, identities: list[str]) -> list[float]:
+    out = array.array("d", [-1.0]) * len(identities)
+    engine.assign_units_into(prefix, identities, out)
+    return out.tolist()
+
+
+def _corpus(name: str) -> list[dict[str, Any]]:
+    lines = (CORPUS / f"{name}.jsonl").read_text(encoding="utf-8").split("\n")
     return [json.loads(line) for line in lines if line]
 
 
@@ -37,7 +44,7 @@ def test_the_engine_reports_its_api() -> None:
 
 
 def test_the_corpus_is_reproduced_through_the_wheel() -> None:
-    cases = [case for case in _corpus() if not case.get("python_only")]
+    cases = [case for case in _corpus("engine_encode_text") if not case.get("python_only")]
     assert len(cases) == 1054
     for case in cases:
         assert _encode(case["texts"], case["vocab"], case["length"]) == case["ids"], case["name"]
@@ -122,11 +129,9 @@ def test_texts_that_are_not_a_sequence_of_str_are_a_type_error(texts: object) ->
         engine.encode_text_into(cast("list[str]", texts), 20_000, 1, _zeros(2))
 
 
-def test_the_gil_is_released_while_a_chunk_is_computed() -> None:
-    # One chunk of long tokens: nearly all of the call is the computing. As in the hygiene
-    # tests, a stamp strictly inside the middle half of the call needs a released GIL.
-    texts = ["a" * 4_000_000] * 16
-    out = _zeros(len(texts))
+def _assert_the_gil_is_released(call: Callable[[], object]) -> None:
+    """As in the hygiene tests: a stamp strictly inside the middle half of the call needs a
+    released GIL."""
     stamps: list[float] = []
     stop = threading.Event()
 
@@ -142,7 +147,7 @@ def test_the_gil_is_released_while_a_chunk_is_computed() -> None:
     try:
         time.sleep(0.01)  # let the spinner settle into its loop
         first = time.perf_counter()
-        engine.encode_text_into(texts, 20_000, 1, out)
+        call()
         last = time.perf_counter()
     finally:
         stop.set()
@@ -150,6 +155,17 @@ def test_the_gil_is_released_while_a_chunk_is_computed() -> None:
     quarter = (last - first) / 4
     assert last - first > 0.02, "too short to tell"
     assert any(first + quarter < stamp < last - quarter for stamp in stamps), "the GIL was held"
+
+
+def test_the_gil_is_released_while_a_chunk_is_computed() -> None:
+    # One chunk of long texts: nearly all of the call is the computing.
+    texts = ["a" * 4_000_000] * 16
+    ids = _zeros(len(texts))
+    _assert_the_gil_is_released(lambda: engine.encode_text_into(texts, 20_000, 1, ids))
+    # Hashing is quicker than splitting, so these are longer.
+    identities = ["a" * 16_000_000] * 16
+    units = array.array("d", [0.0]) * len(identities)
+    _assert_the_gil_is_released(lambda: engine.assign_units_into("p", identities, units))
 
 
 def test_an_interrupt_is_seen_between_chunks() -> None:
@@ -173,3 +189,72 @@ def test_an_interrupt_is_seen_between_chunks() -> None:
             done.set()
             thread.join()
     assert out[-1] == 0
+
+
+def test_every_unit_is_that_of_the_corpus_to_the_last_bit() -> None:
+    cases = _corpus("engine_assign_units")
+    assert len(cases) == 1040
+    by_prefix: dict[str, list[dict[str, Any]]] = {}
+    for case in cases:
+        by_prefix.setdefault(case["prefix"], []).append(case)
+    for prefix, group in by_prefix.items():
+        units = _units(prefix, [case["identity"] for case in group])
+        assert [unit.hex() for unit in units] == [case["unit"] for case in group], prefix
+
+
+def test_units_past_one_chunk_land_in_their_own_places() -> None:
+    identities = [str(row) for row in range(2 * 4096 + 3)]
+    expected = [
+        int.from_bytes(hashlib.sha256(f"42\x1fd\x1f{row}".encode()).digest()[:8], "big") / 2**64
+        for row in identities
+    ]
+    assert _units("42\x1fd\x1f", identities) == expected
+
+
+def test_no_identities_write_nothing() -> None:
+    assert _units("p", []) == []
+
+
+@pytest.mark.parametrize(("prefix", "identity"), [("p", "a\ud800"), ("p\ud800", "a")])
+def test_a_lone_surrogate_in_a_unit_is_an_encode_error_with_no_text(
+    prefix: str, identity: str
+) -> None:
+    with pytest.raises(UnicodeEncodeError) as caught:
+        _units(prefix, [identity])
+    assert caught.value.object == ""
+
+
+@pytest.mark.parametrize(
+    "out",
+    [
+        memoryview(bytes(8)).cast("d"),  # read-only
+        array.array("f", [0.0] * 2),  # 4-byte items
+        array.array("q", [0]),  # integers
+        bytearray(8),
+        memoryview(array.array("d", [0.0] * 2))[::2],  # strided
+        cast("Buffer", [0.0]),  # no buffer at all
+    ],
+    ids=["read-only", "float32", "int64", "bytes", "strided", "list"],
+)
+def test_a_wrong_unit_buffer_is_a_type_error(out: Buffer) -> None:
+    with pytest.raises(TypeError, match="writable, C-contiguous float64"):
+        engine.assign_units_into("p", ["a"], out)
+
+
+@pytest.mark.parametrize("size", [0, 1, 3])
+def test_a_wrong_number_of_units_is_a_value_error_and_nothing_is_written(size: int) -> None:
+    out = array.array("d", [7.0]) * size
+    with pytest.raises(ValueError, match="len\\(identities\\)"):
+        engine.assign_units_into("p", ["a", "b"], out)
+    assert out.tolist() == [7.0] * size
+
+
+@pytest.mark.parametrize(
+    ("prefix", "identities"),
+    [("p", "ab"), ("p", [1]), (1, ["a"]), (b"p", ["a"])],
+    ids=["str-identities", "int-identity", "int-prefix", "bytes-prefix"],
+)
+def test_units_of_anything_but_str_are_a_type_error(prefix: object, identities: object) -> None:
+    out = array.array("d", [0.0])
+    with pytest.raises(TypeError):
+        engine.assign_units_into(cast("str", prefix), cast("list[str]", identities), out)

@@ -33,3 +33,10 @@ path = "fuzz_targets/engine_encode_text.rs"
 test = false
 doc = false
 bench = false
+
+[[bin]]
+name = "engine_assign_units"
+path = "fuzz_targets/engine_assign_units.rs"
+test = false
+doc = false
+bench = false

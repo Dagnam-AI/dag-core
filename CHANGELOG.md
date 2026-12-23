@@ -12,8 +12,13 @@ All notable changes to `dagnam-core` are listed here, newest first. The version 
   releases the GIL while it computes a chunk of 4,096 rows and sees a Ctrl+C between chunks. A
   text with a lone surrogate raises a `UnicodeEncodeError` that holds no text. In the stub wheel
   `import dagnam_core.engine` raises `ImportError`, as `hygiene` does.
+- New: `engine.assign_units_into(prefix, identities, out)` writes each identity's fixed number
+  in `[0, 1]` into a caller's float64 buffer: the first 8 bytes of the SHA-256 of
+  `prefix + identity` as a big-endian integer over `2**64`, the same to the last bit as
+  `int / 2**64` in Python. Errors, chunks and the GIL are as in `encode_text_into`.
 - Rust: the new crate `dagnam-engine` (`encode_text`, `check_encode_text`, `crc32`,
-  `is_py_space`, `EngineError`).
+  `is_py_space`, `assign_units`, `unit_fraction`, `EngineError`). It depends on `sha2` without
+  default features.
 - `hygiene.near_duplicates` takes an optional keyword, `pair`: each verified pair is then
   `pair(earlier, later, similarity)` in place of a 3-tuple, in the same order and with the same
   shared `int` and `float` objects, and no tuple is made for it. An exception from `pair`

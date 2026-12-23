@@ -63,8 +63,8 @@ fi
 
 shellcheck scripts/*.sh
 
-# scripts/gen_engine_corpus.py writes the engine's corpus with the standard library; its `--check`
-# pins the file the Rust and wheel tests read.
+# scripts/gen_engine_corpus.py writes the engine's corpora with the standard library; its `--check`
+# pins the files the Rust and wheel tests read.
 #
 # scripts/gen_py_classes.py is linted and type-checked here, and its `--check` runs under this
 # venv's interpreter, Python 3.12 (Unicode 15.0): the 15.0 table and its corpus/classes.jsonl line

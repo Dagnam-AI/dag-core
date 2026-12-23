@@ -4,8 +4,10 @@
 //! in one chunk of rows at a time.
 #![forbid(unsafe_code)]
 
+mod assign_units;
 mod encode_text;
 
+pub use assign_units::{assign_units, unit_fraction};
 pub use encode_text::{check_encode_text, crc32, encode_text, is_py_space};
 
 /// Why a call was refused. No variant and no message holds input.
@@ -15,6 +17,8 @@ pub enum EngineError {
     Size,
     /// `vocab` is not from 2 to 2**31.
     Vocab,
+    /// `out` does not hold one item per identity.
+    Identities,
 }
 
 impl std::fmt::Display for EngineError {
@@ -22,6 +26,7 @@ impl std::fmt::Display for EngineError {
         f.write_str(match self {
             Self::Size => "out must hold len(texts) * length items",
             Self::Vocab => "vocab must be from 2 to 2**31",
+            Self::Identities => "out must hold len(identities) items",
         })
     }
 }

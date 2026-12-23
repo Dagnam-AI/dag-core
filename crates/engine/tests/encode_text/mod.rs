@@ -1,8 +1,9 @@
 use std::hint::black_box;
-use std::time::{Duration, Instant};
 
 use dagnam_engine::{EngineError, check_encode_text, crc32, encode_text, is_py_space};
 use serde::Deserialize;
+
+use super::{assert_linear, quickest};
 
 /// The lines `corpus/engine_encode_text.jsonl` holds, and how many of them only Python can read.
 const CASES: usize = 1056;
@@ -113,27 +114,14 @@ fn there_are_29_separators_and_a_zero_width_space_is_not_one() {
     assert!(!is_py_space('\u{200b}'));
 }
 
-/// The quickest of three runs over one text of `tokens` tokens, all of them kept.
-fn timed(tokens: usize) -> Duration {
-    let text = "token ".repeat(tokens);
-    let mut out = vec![0; tokens];
-    (0..3)
-        .map(|_| {
-            let start = Instant::now();
-            encode_text(&[&text], 20_000, tokens, &mut out).unwrap();
-            black_box(&out);
-            start.elapsed()
-        })
-        .min()
-        .unwrap()
-}
-
 #[test]
 fn time_is_linear_in_the_text() {
-    const SMALL: usize = 100_000;
-    let small = timed(SMALL);
-    // Twice the room a linear run needs; a quadratic one takes 16 times as long at 4x. A loaded
-    // machine can spoil one attempt, not three.
-    let linear = (0..3).any(|_| timed(2 * SMALL) < small * 4 && timed(4 * SMALL) < small * 8);
-    assert!(linear, "1x took {small:?}, and 2x or 4x grew faster");
+    assert_linear(100_000, |tokens| {
+        let text = "token ".repeat(tokens);
+        let mut out = vec![0; tokens];
+        quickest(|| {
+            encode_text(&[&text], 20_000, tokens, &mut out).unwrap();
+            black_box(&out);
+        })
+    });
 }

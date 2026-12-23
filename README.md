@@ -36,7 +36,9 @@ the same for the engine bindings.
 
 `engine.encode_text_into(texts, vocab, length, out)` hash-tokenises a column of texts into the
 caller's int32 buffer, one row of `length` ids per text (`python/dagnam_core/engine.pyi` states
-the rule). Its reference is `scripts/gen_engine_corpus.py`.
+the rule). `engine.assign_units_into(prefix, identities, out)` writes the fixed number in `[0, 1]`
+that decides which part of a split a row falls in, from the SHA-256 of `prefix + identity`. The
+reference of both is `scripts/gen_engine_corpus.py`.
 
 The character classes (`\w`, `\d`, `\s`) follow the Unicode database of the interpreter, as
 Python's `re` does: the core ships the tables of Unicode 15.0.0, 15.1.0 and 16.0.0 (CPython 3.12,
