@@ -57,9 +57,14 @@ dependencies = [
 name = "dagnam-core-py"
 version = "0.1.0"
 dependencies = [
+ "dagnam-engine",
  "dagnam-hygiene",
  "pyo3",
 ]
+
+[[package]]
+name = "dagnam-engine"
+version = "0.1.0"
 
 [[package]]
 name = "dagnam-hygiene"

@@ -15,5 +15,6 @@ crate-type = ["cdylib"]
 workspace = true
 
 [dependencies]
+dagnam-engine = { version = "0.1.0", path = "../engine" }
 dagnam-hygiene = { version = "0.1.0", path = "../hygiene" }
 pyo3 = { version = "0.30.1", features = ["abi3-py312"] }

@@ -21,16 +21,18 @@ native wheel and takes the stub.
 | macOS x86_64 | `macosx_*_x86_64` | the macOS version in the wheel's tag and later |
 | macOS arm64 | `macosx_*_arm64` | the macOS version in the wheel's tag and later |
 | Windows x86_64 | `win_amd64` | 64-bit Windows |
-| any other interpreter or platform (free-threaded 3.13, PyPy 3.12 and later, Windows arm64, a glibc older than 2.17, ...) | `py3-none-any` stub | installs, but `import dagnam_core.hygiene` raises `ImportError`; `dagnam-contracts` then uses its pure-Python code |
+| any other interpreter or platform (free-threaded 3.13, PyPy 3.12 and later, Windows arm64, a glibc older than 2.17, ...) | `py3-none-any` stub | installs, but `import dagnam_core.hygiene` and `import dagnam_core.engine` raise `ImportError`; callers then use their pure-Python code |
 
 Releases: [RELEASE.md](RELEASE.md), [CHANGELOG.md](CHANGELOG.md).
 
 - `crates/hygiene` (`dagnam-hygiene`): pure Rust data-hygiene primitives, no Python.
+- `crates/engine` (`dagnam-engine`): pure Rust loops over a dataset column, no Python.
 - `crates/py` (`dagnam-core-py`): the PyO3 bindings, the only crate that names Python.
 - `python/dagnam_core`: the Python package and its type stubs.
 
 `dagnam_core.hygiene.CORE_API` is the binding contract version. It is bumped whenever a
-binding changes meaning, and the consuming packages check it.
+binding changes meaning, and the consuming packages check it. `dagnam_core.engine.ENGINE_API` is
+the same for the engine bindings.
 
 The character classes (`\w`, `\d`, `\s`) follow the Unicode database of the interpreter, as
 Python's `re` does: the core ships the tables of Unicode 15.0.0, 15.1.0 and 16.0.0 (CPython 3.12,
@@ -58,7 +60,7 @@ scripts/check.sh
 ```
 
 Runs fmt, the 500-line cap, clippy, rustdoc, `cargo deny`, `cargo machete`, 100% coverage on
-`dagnam-hygiene`, mutation testing on the diff against `origin/main`, shellcheck, then builds
+`dagnam-hygiene` and `dagnam-engine`, mutation testing on the diff against `origin/main`, shellcheck, then builds
 the wheel and runs the Python tests against it. It needs rustup, `cargo-llvm-cov`,
 `cargo-nextest`, `cargo-mutants`, `cargo-deny`, `cargo-machete`, `shellcheck` and `uv`.
 

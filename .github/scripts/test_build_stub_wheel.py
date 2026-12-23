@@ -75,6 +75,7 @@ class StubWheel(unittest.TestCase):
                 z.namelist(),
                 [
                     "dagnam_core/__init__.py",
+                    "dagnam_core/engine.py",
                     "dagnam_core/hygiene.py",
                     f"{DIST_INFO}/METADATA",
                     f"{DIST_INFO}/WHEEL",
@@ -153,22 +154,24 @@ class StubWheel(unittest.TestCase):
         done = self.run_python("import dagnam_core; print(dagnam_core.__version__)")
         self.assertEqual((done.returncode, done.stdout.strip()), (0, VERSION), done.stderr)
 
-    def test_importing_hygiene_raises_the_import_error_callers_catch(self) -> None:
-        code = (
-            "try:\n"
-            "    from dagnam_core import hygiene\n"
-            "except ImportError as error:\n"
-            "    print(error)\n"
-            "else:\n"
-            "    raise SystemExit('imported')\n"
-        )
-        done = self.run_python(code)
-        self.assertEqual(done.returncode, 0, done.stderr)
-        self.assertEqual(
-            done.stdout.strip(),
-            "dagnam-core has no compiled build for this interpreter or platform; "
-            "callers fall back to their pure-Python code",
-        )
+    def test_importing_a_binding_raises_the_import_error_callers_catch(self) -> None:
+        for module in ("hygiene", "engine"):
+            with self.subTest(module):
+                code = (
+                    "try:\n"
+                    f"    from dagnam_core import {module}\n"
+                    "except ImportError as error:\n"
+                    "    print(error)\n"
+                    "else:\n"
+                    "    raise SystemExit('imported')\n"
+                )
+                done = self.run_python(code)
+                self.assertEqual(done.returncode, 0, done.stderr)
+                self.assertEqual(
+                    done.stdout.strip(),
+                    "dagnam-core has no compiled build for this interpreter or platform; "
+                    "callers fall back to their pure-Python code",
+                )
 
     def test_the_stub_has_no_native_module(self) -> None:
         done = self.run_python("import dagnam_core\nimport dagnam_core._native")

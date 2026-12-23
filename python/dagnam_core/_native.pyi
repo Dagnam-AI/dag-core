@@ -3,6 +3,7 @@ from typing import Any
 
 __all__ = [
     "CORE_API",
+    "ENGINE_API",
     "MAX_COMPARISONS",
     "MAX_PAIRS",
     "MAX_TEXTS",
@@ -18,6 +19,9 @@ __all__ = [
 
 CORE_API: int
 """The binding contract version: 3 since `near_duplicates` takes `pair`."""
+
+ENGINE_API: int
+"""The engine's binding contract version, bumped whenever a binding changes meaning."""
 
 UNICODE_VERSION: str
 """`unicodedata.unidata_version` of the interpreter that imported the package, as it spells it."""

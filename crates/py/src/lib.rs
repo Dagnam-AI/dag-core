@@ -54,7 +54,7 @@ fn utf8(text: &Bound<'_, PyString>) -> PyResult<String> {
     })
 }
 
-/// The compiled module, imported by `dagnam_core.hygiene`.
+/// The compiled module, imported by `dagnam_core.hygiene` and `dagnam_core.engine`.
 #[pymodule]
 mod _native {
     use dagnam_hygiene::NearDedupError;
@@ -70,6 +70,10 @@ mod _native {
     /// Bumped when any binding changes meaning; the Python caller compares it with the value it was written against.
     #[pymodule_export]
     const CORE_API: u32 = dagnam_hygiene::core_api();
+
+    /// Bumped when an engine binding changes meaning, as `CORE_API` is for the hygiene ones.
+    #[pymodule_export]
+    const ENGINE_API: u32 = dagnam_engine::engine_api();
 
     /// The most texts one `near_duplicates` batch holds.
     #[pymodule_export]
