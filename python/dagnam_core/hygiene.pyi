@@ -90,7 +90,8 @@ def near_duplicates(
     Pairs are `(earlier, later, similarity)`. The lowest index of a cluster is never reported.
     With `pair`, each verified pair is `pair(earlier, later, similarity)` in place of the
     3-tuple, called in the same order with the same shared `int` and `float` objects. An
-    exception from `pair` propagates and nothing is returned.
+    exception from `pair` propagates and nothing is returned. `pair` is not checked before it
+    is called: one that is not callable raises `TypeError` only when there is a pair to build.
 
     `texts` must be normalised exactly like the reference's `row_text`: casefolded, punctuation
     removed, a single space between words. Only the space separates words here, so other

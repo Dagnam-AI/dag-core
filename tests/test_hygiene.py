@@ -4,8 +4,8 @@ import _thread
 import decimal
 import fractions
 import functools
-import io
 import json
+import struct
 import threading
 import time
 from collections.abc import Callable
@@ -110,9 +110,10 @@ def test_the_list_holds_what_pair_returned_from_the_shared_numbers() -> None:
         made.append(object())
         return made[-1]
 
-    duplicates, pairs = hygiene.near_duplicates(["a b c d"] * 30, 0.9, pair=pair)
+    # More texts than CPython has cached ints (up to 256), which would look shared anyway.
+    duplicates, pairs = hygiene.near_duplicates(["a b c d"] * 400, 0.9, pair=pair)
     assert [id(item) for item in pairs] == [id(item) for item in made]
-    assert len({id(call[0]) for call in calls}) == 29  # one int per text index
+    assert len({id(call[0]) for call in calls}) == 399  # one int per text index
     assert len({id(call[2]) for call in calls}) == 1
     assert {id(call[1]) for call in calls} <= {id(call[0]) for call in calls} | {
         id(index) for index in duplicates
@@ -146,14 +147,18 @@ def test_an_exception_from_pair_propagates_and_ends_the_call() -> None:
 
 
 def test_a_ctrl_c_is_seen_between_the_chunks_the_pairs_are_built_in() -> None:
-    # `print` into a `StringIO` runs no Python code, so only the binding's own signal check can
-    # raise the interrupt during the call, and the buffer counts the pairs it got to.
-    built = io.StringIO()
+    # `pair` is C that records the pair it was handed and checks no signal of its own (anything
+    # that calls `str()`, as `print` does, would), so only the binding's check between chunks
+    # can stop the call short of the last pair.
+    texts = ["a b c d"] * 1000
+    final = hygiene.near_duplicates(texts, 0.9)[1][-1]
+    layout = struct.Struct("nnd")
+    last = bytearray(layout.size)  # the pair built last
     done = threading.Event()
 
     def interrupt() -> None:
         while not done.is_set():
-            if built.tell():
+            if any(last):
                 _thread.interrupt_main()
                 return
             time.sleep(0.001)
@@ -162,13 +167,11 @@ def test_a_ctrl_c_is_seen_between_the_chunks_the_pairs_are_built_in() -> None:
     thread.start()
     with pytest.raises(KeyboardInterrupt):
         try:
-            hygiene.near_duplicates(
-                ["a b c d"] * 1000, 0.9, pair=functools.partial(print, file=built)
-            )
+            hygiene.near_duplicates(texts, 0.9, pair=functools.partial(layout.pack_into, last, 0))
         finally:
             done.set()
             thread.join()
-    assert 0 < built.getvalue().count("\n") < 499_500
+    assert layout.unpack(last) != final
 
 
 @pytest.mark.parametrize(
