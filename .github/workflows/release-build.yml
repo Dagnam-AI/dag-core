@@ -391,7 +391,7 @@ jobs:
               assert os.environ["EXPECT"] == "stub", "a native wheel was expected"
           else:
               assert os.environ["EXPECT"] == "native", "the stub was expected"
-              assert hygiene.CORE_API == 2 and hygiene.UNICODE_SUPPORTED
+              assert hygiene.CORE_API == 3 and hygiene.UNICODE_SUPPORTED
           print("ok", os.environ["EXPECT"], dagnam_core.__version__)
           '
           done

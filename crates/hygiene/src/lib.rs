@@ -50,5 +50,5 @@ pub use unicode::{
 /// stage of the gate measures something; the Python module exports it as `CORE_API`.
 #[must_use]
 pub const fn core_api() -> u32 {
-    2
+    3
 }

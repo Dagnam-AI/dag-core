@@ -40,6 +40,9 @@ its tables; on an interpreter it does not, the three functions raise `RuntimeErr
 uses the pure-Python reference (see [docs/divergences.md](docs/divergences.md)). A process that
 replaces `unicodedata` with another module before importing the package is unsupported.
 
+`near_duplicates(texts, threshold, pair=make)` returns `make(earlier, later, similarity)` for
+each pair in place of the 3-tuple, so a caller with a pair type of its own never holds both.
+
 `near_duplicates` bounds a batch, because its size is another party's choice: more than
 `MAX_TEXTS` texts, a text of more than `MAX_TEXT_CHARS` characters, more than `MAX_TOTAL_CHARS` in
 all, more than `MAX_COMPARISONS` candidate pairs compared or more than `MAX_PAIRS` near-duplicate

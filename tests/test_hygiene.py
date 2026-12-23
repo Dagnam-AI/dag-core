@@ -10,6 +10,7 @@ import threading
 import time
 from collections.abc import Callable
 from pathlib import Path
+from typing import cast
 
 import dagnam_core
 import pytest
@@ -20,7 +21,7 @@ MASK64 = 2**64 - 1
 
 def test_the_package_reports_its_version_and_api() -> None:
     assert dagnam_core.__version__ == "0.2.0"
-    assert hygiene.CORE_API == 2
+    assert hygiene.CORE_API == 3
 
 
 def test_findings_reports_an_email_span_in_code_points() -> None:
@@ -119,7 +120,7 @@ def test_the_list_holds_what_pair_returned_from_the_shared_numbers() -> None:
 
 
 def test_pair_is_keyword_only() -> None:
-    call: Callable[..., object] = hygiene.near_duplicates
+    call = cast("Callable[..., object]", hygiene.near_duplicates)
     with pytest.raises(TypeError):
         call(["a b c"], 0.9, _as_tuple)
 

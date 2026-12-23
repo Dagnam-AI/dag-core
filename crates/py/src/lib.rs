@@ -154,13 +154,17 @@ mod _native {
     ///
     /// The result is built from shared objects: one `int` per text index and one `float` per
     /// distinct similarity (at most 129), each pair a tuple of three of them, so a pair costs the
-    /// tuple and its slot in the list. The pairs are read from the core a chunk at a time and the
-    /// chunk is freed once converted, so Rust never holds them all next to the Python list.
+    /// tuple and its slot in the list. With `pair`, each pair is `pair(earlier, later,
+    /// similarity)` of the same shared objects in place of the tuple, which is then never made;
+    /// an exception from it propagates. The pairs are read from the core a chunk at a time and
+    /// the chunk is freed once converted, so Rust never holds them all next to the Python list.
     #[pyfunction]
+    #[pyo3(signature = (texts, threshold, *, pair = None))]
     fn near_duplicates<'py>(
         py: Python<'py>,
         texts: &Bound<'py, PyAny>,
         threshold: &Bound<'py, PyAny>,
+        pair: Option<&Bound<'py, PyAny>>,
     ) -> PyResult<(Bound<'py, PyList>, Bound<'py, PyList>)> {
         version()?;
         // The reference's own check, on the caller's own object and before any text is read; the
@@ -210,12 +214,16 @@ mod _native {
             py.detach(|| batch.fill(&mut chunk, CHUNK));
             py.check_signals()?;
             for &(low, high, score) in &chunk {
-                let pair = [
+                let parts = (
                     shared.int(py, low)?,
                     shared.int(py, high)?,
                     shared.float(py, score)?,
-                ];
-                pairs.append(PyTuple::new(py, pair)?)?;
+                );
+                pairs.append(match pair {
+                    // A Rust tuple is passed by vectorcall: no Python tuple is made.
+                    Some(make) => make.call1(parts)?,
+                    None => parts.into_pyobject(py)?.into_any(),
+                })?;
             }
         }
         drop(chunk);

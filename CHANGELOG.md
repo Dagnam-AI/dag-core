@@ -3,6 +3,16 @@
 All notable changes to `dagnam-core` are listed here, newest first. The version is the one in
 `pyproject.toml`; a release is the tag `core/vX.Y.Z` (see RELEASE.md).
 
+## Unreleased
+
+- `hygiene.near_duplicates` takes an optional keyword, `pair`: each verified pair is then
+  `pair(earlier, later, similarity)` in place of a 3-tuple, in the same order and with the same
+  shared `int` and `float` objects, and no tuple is made for it. An exception from `pair`
+  propagates and nothing is returned. Without `pair` the result is unchanged. It is for a caller
+  with a pair type of its own: on CPython 3.14 the memory a 3-tuple takes stayed in use after
+  the tuple was swapped for a smaller object.
+- `hygiene.CORE_API` is 3 (was 2).
+
 ## 0.2.0 - 2026-11-17
 
 - The character classes follow the interpreter. Python's `\w`, `\d` and `\s` differ between
