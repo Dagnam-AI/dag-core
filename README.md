@@ -62,4 +62,6 @@ Runs fmt, the 500-line cap, clippy, rustdoc, `cargo deny`, `cargo machete`, 100%
 the wheel and runs the Python tests against it. It needs rustup, `cargo-llvm-cov`,
 `cargo-nextest`, `cargo-mutants`, `cargo-deny`, `cargo-machete`, `shellcheck` and `uv`.
 
+Two benchmarks are run by hand, not by the gate (each file's docstring says how): `bench/bench_hygiene.py` and `bench/bench_engine.py`.
+
 Licence: Apache-2.0.
