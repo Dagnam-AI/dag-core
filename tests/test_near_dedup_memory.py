@@ -153,7 +153,9 @@ texts = ['a b c d'] * 3000
 def test_pairs_built_by_the_caller_cost_no_tuple_beside_them() -> None:
     # The same 4,498,500 pairs, each handed to `pair`. A pair is then the caller's object and its
     # slot in the list; a 3-tuple kept beside it (72 bytes or more) would exceed this budget.
+    # The factor is wider than the tuples' above: free-threaded 3.14 on an x86_64 macOS runner grew
+    # 97 bytes a pair against getsizeof + 8 = 64 (x1.52). A kept tuple would make it about 170.
     pairs = 4_498_500
     per_pair = sys.getsizeof(_Pair(0, 0, 0.0)) + 8
     before, after = _peaks(_PAIR_IN_THE_PROBE, "hygiene.near_duplicates(texts, 0.9, pair=Pair)")
-    assert after - before < per_pair * 1.35 * pairs + 32 * 1024 * 1024
+    assert after - before < per_pair * 1.7 * pairs + 32 * 1024 * 1024
