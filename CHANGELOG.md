@@ -3,7 +3,7 @@
 All notable changes to `dagnam-core` are listed here, newest first. The version is the one in
 `pyproject.toml`; a release is the tag `core/vX.Y.Z` (see RELEASE.md).
 
-## Unreleased
+## 0.3.0 - 2026-12-24
 
 - New: `dagnam_core.engine`, the loops over a dataset column, with its own contract version,
   `engine.ENGINE_API` (1). `engine.encode_text_into(texts, vocab, length, out)` writes the
