@@ -4,9 +4,19 @@ Places where the compiled core deliberately behaves differently from the Python 
 replaces, each with the reason and the test that pins it. A divergence that is not listed here
 is a bug.
 
-No divergence is listed: on every supported interpreter the core and the Python reference agree
-on every input the corpus and the property tests reach. The one difference of shape, which is not a
-difference of answer, is where the size limits of a near-duplicate batch are read (below).
+In `dagnam_core.hygiene` none is listed: on every supported interpreter the core and the Python
+reference agree on every input the corpus and the property tests reach. The one difference of
+shape, which is not a difference of answer, is where the size limits of a near-duplicate batch are
+read (below). `dagnam_core.engine` has one, in what it refuses (next).
+
+## Token ids: inputs refused that the reference answers
+
+The reference splits a text with `str.split()` and reads only the tokens it keeps.
+`encode_text_into` reads the whole text as UTF-8 first, so a lone surrogate past the first `length`
+tokens (`"a b \ud800"` at `length` 2) is two ids in Python and a `UnicodeEncodeError` here. A
+`vocab` above 2**31 is a `ValueError` here, because an id would not fit the int32 buffer. A caller
+falls back to the reference for both. Pinned by `tests/test_engine.py` and the corpus lines marked
+`python_only`.
 
 ## Near-duplicate limits: two readings, two places
 

@@ -21,16 +21,24 @@ native wheel and takes the stub.
 | macOS x86_64 | `macosx_*_x86_64` | the macOS version in the wheel's tag and later |
 | macOS arm64 | `macosx_*_arm64` | the macOS version in the wheel's tag and later |
 | Windows x86_64 | `win_amd64` | 64-bit Windows |
-| any other interpreter or platform (free-threaded 3.13, PyPy 3.12 and later, Windows arm64, a glibc older than 2.17, ...) | `py3-none-any` stub | installs, but `import dagnam_core.hygiene` raises `ImportError`; `dagnam-contracts` then uses its pure-Python code |
+| any other interpreter or platform (free-threaded 3.13, PyPy 3.12 and later, Windows arm64, a glibc older than 2.17, ...) | `py3-none-any` stub | installs, but `import dagnam_core.hygiene` and `import dagnam_core.engine` raise `ImportError`; callers then use their pure-Python code |
 
 Releases: [RELEASE.md](RELEASE.md), [CHANGELOG.md](CHANGELOG.md).
 
 - `crates/hygiene` (`dagnam-hygiene`): pure Rust data-hygiene primitives, no Python.
+- `crates/engine` (`dagnam-engine`): pure Rust loops over a dataset column, no Python.
 - `crates/py` (`dagnam-core-py`): the PyO3 bindings, the only crate that names Python.
 - `python/dagnam_core`: the Python package and its type stubs.
 
 `dagnam_core.hygiene.CORE_API` is the binding contract version. It is bumped whenever a
-binding changes meaning, and the consuming packages check it.
+binding changes meaning, and the consuming packages check it. `dagnam_core.engine.ENGINE_API` is
+the same for the engine bindings.
+
+`engine.encode_text_into(texts, vocab, length, out)` hash-tokenises a column of texts into the
+caller's int32 buffer, one row of `length` ids per text; the caller zeroes that buffer, because
+only the ids are written and the zeros pad (`python/dagnam_core/engine.pyi` states the rule). `engine.assign_units_into(prefix, identities, out)` writes the fixed number in `[0, 1]`
+that decides which part of a split a row falls in, from the SHA-256 of `prefix + identity`. The
+reference of both is `scripts/gen_engine_corpus.py`.
 
 The character classes (`\w`, `\d`, `\s`) follow the Unicode database of the interpreter, as
 Python's `re` does: the core ships the tables of Unicode 15.0.0, 15.1.0 and 16.0.0 (CPython 3.12,
@@ -39,6 +47,9 @@ Python's `re` does: the core ships the tables of Unicode 15.0.0, 15.1.0 and 16.0
 its tables; on an interpreter it does not, the three functions raise `RuntimeError` and the caller
 uses the pure-Python reference (see [docs/divergences.md](docs/divergences.md)). A process that
 replaces `unicodedata` with another module before importing the package is unsupported.
+
+`near_duplicates(texts, threshold, pair=make)` returns `make(earlier, later, similarity)` for
+each pair in place of the 3-tuple, so a caller with a pair type of its own never holds both.
 
 `near_duplicates` bounds a batch, because its size is another party's choice: more than
 `MAX_TEXTS` texts, a text of more than `MAX_TEXT_CHARS` characters, more than `MAX_TOTAL_CHARS` in
@@ -55,8 +66,10 @@ scripts/check.sh
 ```
 
 Runs fmt, the 500-line cap, clippy, rustdoc, `cargo deny`, `cargo machete`, 100% coverage on
-`dagnam-hygiene`, mutation testing on the diff against `origin/main`, shellcheck, then builds
+`dagnam-hygiene` and `dagnam-engine`, mutation testing on the diff against `origin/main`, shellcheck, then builds
 the wheel and runs the Python tests against it. It needs rustup, `cargo-llvm-cov`,
 `cargo-nextest`, `cargo-mutants`, `cargo-deny`, `cargo-machete`, `shellcheck` and `uv`.
+
+Two benchmarks are run by hand, not by the gate (each file's docstring says how): `bench/bench_hygiene.py` and `bench/bench_engine.py`.
 
 Licence: Apache-2.0.

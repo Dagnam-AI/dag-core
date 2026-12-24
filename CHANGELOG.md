@@ -3,6 +3,31 @@
 All notable changes to `dagnam-core` are listed here, newest first. The version is the one in
 `pyproject.toml`; a release is the tag `core/vX.Y.Z` (see RELEASE.md).
 
+## 0.3.0 - 2026-12-24
+
+- New: `dagnam_core.engine`, the loops over a dataset column, with its own contract version,
+  `engine.ENGINE_API` (1). `engine.encode_text_into(texts, vocab, length, out)` writes the
+  hash-token ids of `texts` into a caller's int32 buffer of `len(texts) * length` items: a token
+  is what `str.split()` gives and its id is `crc32(utf-8 token) % (vocab - 1) + 1`. Only the ids
+  are written, so the caller zeroes the buffer and 0 pads. It releases the GIL while it tokenises
+  a chunk of texts, sees a Ctrl+C between chunks and leaves no UTF-8 copy in the caller's `str`
+  objects. A text with a lone surrogate raises a `UnicodeEncodeError` that holds no text. In the
+  stub wheel `import dagnam_core.engine` raises `ImportError`, as `hygiene` does.
+- New: `engine.assign_units_into(prefix, identities, out)` writes each identity's fixed number
+  in `[0, 1]` into a caller's float64 buffer: the first 8 bytes of the SHA-256 of
+  `prefix + identity` as a big-endian integer over `2**64`, the same to the last bit as
+  `int / 2**64` in Python. Errors, chunks and the GIL are as in `encode_text_into`.
+- Rust: the new crate `dagnam-engine` (`encode_text`, `check_encode_text`, `crc32`,
+  `is_py_space`, `token_ids`, `pack_ids`, `Run`, `assign_units`, `unit_fraction`, `EngineError`). It depends on `sha2` without
+  default features.
+- `hygiene.near_duplicates` takes an optional keyword, `pair`: each verified pair is then
+  `pair(earlier, later, similarity)` in place of a 3-tuple, in the same order and with the same
+  shared `int` and `float` objects, and no tuple is made for it. An exception from `pair`
+  propagates and nothing is returned. Without `pair` the result is unchanged. It is for a caller
+  with a pair type of its own: on CPython 3.14 the memory a 3-tuple takes stayed in use after
+  the tuple was swapped for a smaller object.
+- `hygiene.CORE_API` is 3 (was 2).
+
 ## 0.2.0 - 2026-11-17
 
 - The character classes follow the interpreter. Python's `\w`, `\d` and `\s` differ between

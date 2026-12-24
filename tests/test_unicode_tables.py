@@ -105,7 +105,7 @@ def test_an_interpreter_without_tables_imports_and_refuses_every_call() -> None:
         fake.unidata_version = "99.1.2"
         sys.modules["unicodedata"] = fake
         from dagnam_core import hygiene
-        assert hygiene.CORE_API == 2
+        assert hygiene.CORE_API == 3
         assert hygiene.UNICODE_VERSION == "99.1.2"
         assert hygiene.UNICODE_SUPPORTED is False
         secret = "SENTINEL jane@example.com"

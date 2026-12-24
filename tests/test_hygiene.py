@@ -1,10 +1,16 @@
 """Run against the BUILT wheel (scripts/check.sh installs it); never against the source tree."""
 
+import _thread
 import decimal
 import fractions
+import functools
+import json
+import struct
 import threading
 import time
 from collections.abc import Callable
+from pathlib import Path
+from typing import cast
 
 import dagnam_core
 import pytest
@@ -14,8 +20,8 @@ MASK64 = 2**64 - 1
 
 
 def test_the_package_reports_its_version_and_api() -> None:
-    assert dagnam_core.__version__ == "0.2.0"
-    assert hygiene.CORE_API == 2
+    assert dagnam_core.__version__ == "0.3.0"
+    assert hygiene.CORE_API == 3
 
 
 def test_findings_reports_an_email_span_in_code_points() -> None:
@@ -66,6 +72,106 @@ def test_near_duplicates_pairs_equal_texts() -> None:
 
 def test_near_duplicates_of_nothing_is_empty() -> None:
     assert hygiene.near_duplicates([], 0.9) == ([], [])
+
+
+# The repository's corpus, beside `tests/` (a container that copies `tests/` mounts it there).
+CORPUS = Path(__file__).resolve().parent.parent / "corpus" / "near_dedup.jsonl"
+
+
+def _as_tuple(earlier: int, later: int, similarity: float) -> tuple[int, int, float]:
+    return (earlier, later, similarity)
+
+
+def test_pair_is_handed_what_the_tuples_hold_on_the_whole_corpus() -> None:
+    lines = CORPUS.read_text(encoding="utf-8").split("\n")
+    cases = [json.loads(line) for line in lines if line]
+    assert len(cases) == 180
+    for case in cases:
+        texts, threshold = case["texts"], case["threshold"]
+        expected = (case["duplicate_indices"], [tuple(pair) for pair in case["pairs"]])
+        assert hygiene.near_duplicates(texts, threshold) == expected
+        assert hygiene.near_duplicates(texts, threshold, pair=None) == expected
+        assert hygiene.near_duplicates(texts, threshold, pair=_as_tuple) == expected
+
+
+@pytest.mark.parametrize("texts", [["a b c d"] * 400, ["", "", ""]], ids=["two-chunks", "empty"])
+def test_pair_keeps_the_order_across_chunks_and_for_empty_texts(texts: list[str]) -> None:
+    built = hygiene.near_duplicates(texts, 0.9, pair=_as_tuple)
+    assert built == hygiene.near_duplicates(texts, 0.9)
+    assert len(built[1]) == len(texts) * (len(texts) - 1) // 2
+
+
+def test_the_list_holds_what_pair_returned_from_the_shared_numbers() -> None:
+    calls: list[tuple[int, int, float]] = []
+    made: list[object] = []
+
+    def pair(earlier: int, later: int, similarity: float) -> object:
+        calls.append((earlier, later, similarity))
+        made.append(object())
+        return made[-1]
+
+    # More texts than CPython has cached ints (up to 256), which would look shared anyway.
+    duplicates, pairs = hygiene.near_duplicates(["a b c d"] * 400, 0.9, pair=pair)
+    assert [id(item) for item in pairs] == [id(item) for item in made]
+    assert len({id(call[0]) for call in calls}) == 399  # one int per text index
+    assert len({id(call[2]) for call in calls}) == 1
+    assert {id(call[1]) for call in calls} <= {id(call[0]) for call in calls} | {
+        id(index) for index in duplicates
+    }
+
+
+def test_pair_is_keyword_only() -> None:
+    call = cast("Callable[..., object]", hygiene.near_duplicates)
+    with pytest.raises(TypeError):
+        call(["a b c"], 0.9, _as_tuple)
+
+
+class _Refused(Exception):
+    pass
+
+
+def test_an_exception_from_pair_propagates_and_ends_the_call() -> None:
+    calls: list[int] = []
+    refused = _Refused()
+
+    def pair(earlier: int, later: int, similarity: float) -> object:
+        calls.append(later)
+        if len(calls) == 3:
+            raise refused
+        return None
+
+    with pytest.raises(_Refused) as caught:
+        hygiene.near_duplicates(["a b c d"] * 30, 0.9, pair=pair)
+    assert caught.value is refused
+    assert len(calls) == 3
+
+
+def test_a_ctrl_c_is_seen_between_the_chunks_the_pairs_are_built_in() -> None:
+    # `pair` is C that records the pair it was handed and checks no signal of its own (anything
+    # that calls `str()`, as `print` does, would), so only the binding's check between chunks
+    # can stop the call short of the last pair.
+    texts = ["a b c d"] * 1000
+    final = hygiene.near_duplicates(texts, 0.9)[1][-1]
+    layout = struct.Struct("nnd")
+    last = bytearray(layout.size)  # the pair built last
+    done = threading.Event()
+
+    def interrupt() -> None:
+        while not done.is_set():
+            if any(last):
+                _thread.interrupt_main()
+                return
+            time.sleep(0.001)
+
+    thread = threading.Thread(target=interrupt)
+    thread.start()
+    with pytest.raises(KeyboardInterrupt):
+        try:
+            hygiene.near_duplicates(texts, 0.9, pair=functools.partial(layout.pack_into, last, 0))
+        finally:
+            done.set()
+            thread.join()
+    assert layout.unpack(last) != final
 
 
 @pytest.mark.parametrize(

@@ -1,7 +1,9 @@
 //! Python bindings for the Dagnam core. The only crate that names Python.
 //!
 //! Every binding extracts owned Rust values first, releases the GIL around the call into the
-//! pure crate, and builds its result afterwards. No binding formats its input into an error, a
+//! pure crate, and builds its result afterwards (the engine's bindings do so a bounded chunk at a
+//! time and write into the caller's buffer, leaving no copy of a text in its `str`; see
+//! `chunks`). No binding formats its input into an error, a
 //! log or a panic message: the only text an error carries is a fixed message (plus the number a
 //! threshold was refused for, or the numbers of a limit a batch passed), a value of the wrong type is
 //! reported by `PyO3` by type name, and
@@ -13,6 +15,8 @@
 //! under the tables of that version. An interpreter whose version the core has no tables for
 //! (see `dagnam_hygiene::UnicodeVersion`) still imports the module, reports it through
 //! `UNICODE_SUPPORTED`, and refuses every binding with a `RuntimeError`.
+mod chunks;
+
 use std::collections::HashMap;
 use std::sync::OnceLock;
 
@@ -49,19 +53,35 @@ fn version() -> PyResult<UnicodeVersion> {
 
 /// The text of a Python `str`, owned; a lone surrogate raises a `UnicodeEncodeError` without the text.
 fn utf8(text: &Bound<'_, PyString>) -> PyResult<String> {
-    text.to_str().map(str::to_owned).map_err(|_| {
-        PyUnicodeEncodeError::new_err(("utf-8", "", 0_usize, 0_usize, "surrogates not allowed"))
-    })
+    borrow_utf8(text).map(str::to_owned)
 }
 
-/// The compiled module, imported by `dagnam_core.hygiene`.
+/// As [`utf8`], borrowed from the `str` object (which keeps the UTF-8 of a text that is not
+/// ASCII for as long as it lives).
+fn borrow_utf8<'a>(text: &'a Bound<'_, PyString>) -> PyResult<&'a str> {
+    text.to_str()
+        .map_err(|error| surrogates_without_text(text.py(), error))
+}
+
+/// A `UnicodeEncodeError` is raised again without the text it holds; any other error, a
+/// `MemoryError` for one, stays itself.
+fn surrogates_without_text(py: Python<'_>, error: PyErr) -> PyErr {
+    if !error.is_instance_of::<PyUnicodeEncodeError>(py) {
+        return error;
+    }
+    PyUnicodeEncodeError::new_err(("utf-8", "", 0_usize, 0_usize, "surrogates not allowed"))
+}
+
+/// The compiled module, imported by `dagnam_core.hygiene` and `dagnam_core.engine`.
 #[pymodule]
 mod _native {
+    use dagnam_engine::EngineError;
     use dagnam_hygiene::NearDedupError;
     use pyo3::exceptions::{PyTypeError, PyValueError};
     use pyo3::prelude::*;
     use pyo3::types::{PyList, PyModule, PySequence, PyString, PyTuple};
 
+    use super::chunks::{FLOAT64, INT32, fill_ids, fill_units, refused, with_text, writable};
     use super::{
         Batch, CHUNK, Limits, NearDedupLimitError, SELECTION, Selection, Shared, UnicodeVersion,
         utf8, version,
@@ -70,6 +90,10 @@ mod _native {
     /// Bumped when any binding changes meaning; the Python caller compares it with the value it was written against.
     #[pymodule_export]
     const CORE_API: u32 = dagnam_hygiene::core_api();
+
+    /// Bumped when an engine binding changes meaning, as `CORE_API` is for the hygiene ones.
+    #[pymodule_export]
+    const ENGINE_API: u32 = dagnam_engine::engine_api();
 
     /// The most texts one `near_duplicates` batch holds.
     #[pymodule_export]
@@ -154,13 +178,17 @@ mod _native {
     ///
     /// The result is built from shared objects: one `int` per text index and one `float` per
     /// distinct similarity (at most 129), each pair a tuple of three of them, so a pair costs the
-    /// tuple and its slot in the list. The pairs are read from the core a chunk at a time and the
-    /// chunk is freed once converted, so Rust never holds them all next to the Python list.
+    /// tuple and its slot in the list. With `pair`, each pair is `pair(earlier, later,
+    /// similarity)` of the same shared objects in place of the tuple, which is then never made;
+    /// an exception from it propagates. The pairs are read from the core a chunk at a time and
+    /// the chunk is freed once converted, so Rust never holds them all next to the Python list.
     #[pyfunction]
+    #[pyo3(signature = (texts, threshold, *, pair = None))]
     fn near_duplicates<'py>(
         py: Python<'py>,
         texts: &Bound<'py, PyAny>,
         threshold: &Bound<'py, PyAny>,
+        pair: Option<&Bound<'py, PyAny>>,
     ) -> PyResult<(Bound<'py, PyList>, Bound<'py, PyList>)> {
         version()?;
         // The reference's own check, on the caller's own object and before any text is read; the
@@ -210,12 +238,16 @@ mod _native {
             py.detach(|| batch.fill(&mut chunk, CHUNK));
             py.check_signals()?;
             for &(low, high, score) in &chunk {
-                let pair = [
+                let parts = (
                     shared.int(py, low)?,
                     shared.int(py, high)?,
                     shared.float(py, score)?,
-                ];
-                pairs.append(PyTuple::new(py, pair)?)?;
+                );
+                pairs.append(match pair {
+                    // A Rust tuple is passed by vectorcall: no Python tuple is made.
+                    Some(make) => make.call1(parts)?,
+                    None => parts.into_pyobject(py)?.into_any(),
+                })?;
             }
         }
         drop(chunk);
@@ -224,6 +256,51 @@ mod _native {
             duplicates.append(shared.int(py, index)?)?;
         }
         Ok((duplicates, pairs))
+    }
+
+    /// Writes the token ids of `texts` into `out`, `length` per text: see `dagnam_core.engine`.
+    ///
+    /// It reads no character table, so it answers on any Unicode version.
+    #[pyfunction]
+    fn encode_text_into(
+        py: Python<'_>,
+        texts: &Bound<'_, PyAny>,
+        vocab: i64,
+        length: usize,
+        out: &Bound<'_, PyAny>,
+    ) -> PyResult<()> {
+        // The `str` objects, not their texts. (A bare `str` is refused: it is no `Vec`.)
+        let texts = texts.extract::<Vec<Bound<'_, PyString>>>()?;
+        // Held until the call returns, so that `out` stays as it was checked.
+        let out = writable::<i32>(out, INT32)?;
+        // A number no `u32` holds is as wrong a vocabulary as 0 is.
+        let vocab = u32::try_from(vocab).unwrap_or(0);
+        dagnam_engine::check_encode_text(texts.len(), vocab, length, out.item_count())
+            .map_err(refused)?;
+        if out.item_count() == 0 {
+            return Ok(());
+        }
+        fill_ids(py, &texts, &out, vocab, length)
+    }
+
+    /// Writes each identity's number under `prefix` into `out`: see `dagnam_core.engine`.
+    #[pyfunction]
+    fn assign_units_into(
+        py: Python<'_>,
+        prefix: &Bound<'_, PyString>,
+        identities: &Bound<'_, PyAny>,
+        out: &Bound<'_, PyAny>,
+    ) -> PyResult<()> {
+        let identities = identities.extract::<Vec<Bound<'_, PyString>>>()?;
+        let out = writable::<f64>(out, FLOAT64)?;
+        if out.item_count() != identities.len() {
+            return Err(refused(EngineError::Identities));
+        }
+        with_text(prefix, |prefix| {
+            fill_units(py, &identities, &out, |chunk, units| {
+                dagnam_engine::assign_units(prefix, chunk, units)
+            })
+        })
     }
 }
 

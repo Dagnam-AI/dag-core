@@ -8,8 +8,8 @@ Why a stub: pip and uv prefer a wheel to an sdist of the same version, and a spe
 native one) to a `py3-none-any` one. So every release also carries this wheel: a platform or
 interpreter that has a native wheel gets it, and every other one (free-threaded 3.13, PyPy,
 Windows arm64, an old glibc, ...) installs this stub and never falls back to a Rust build of the
-sdist. The stub imports as unavailable: `dagnam_core.hygiene` raises ImportError, which the
-callers (dagnam-contracts) catch before they run their pure-Python code.
+sdist. The stub imports as unavailable: `dagnam_core.hygiene` and `dagnam_core.engine` raise
+ImportError, which the callers catch before they run their pure-Python code.
 
 The bytes are reproducible: a fixed timestamp, a fixed file order, no compression (a deflate
 stream differs between zlib builds, a stored one does not).
@@ -34,18 +34,24 @@ from importlib.metadata import version
 
 __version__ = version("dagnam-core")
 """
-HYGIENE = f"""\
-\"\"\"Data-hygiene bindings: not available in this stub.\"\"\"
+
+
+def unavailable_module(what: str) -> str:
+    return f"""\
+\"\"\"{what} bindings: not available in this stub.\"\"\"
 
 raise ImportError(
     "{UNAVAILABLE}"
 )
 """
+
+
 DESCRIPTION = """\
 This is the stub of dagnam-core, installed where no compiled wheel exists for the interpreter
 or platform (free-threaded CPython 3.13, PyPy 3.12 and later, Windows arm64, a glibc older than
-2.17, ...). It holds no compiled code: `import dagnam_core.hygiene` raises ImportError, and the
-packages that depend on dagnam-core catch it and use their pure-Python implementation.
+2.17, ...). It holds no compiled code: `import dagnam_core.hygiene` and `import dagnam_core.engine`
+raise ImportError, and the packages that depend on dagnam-core catch it and use their pure-Python
+implementation.
 """
 # Wheels carry timestamps from 1980 on; maturin writes this one in the native wheels too.
 TIMESTAMP = (1980, 1, 1, 0, 0, 0)
@@ -80,7 +86,8 @@ def build(out_dir: Path) -> Path:
     ]
     files = {
         "dagnam_core/__init__.py": INIT.encode(),
-        "dagnam_core/hygiene.py": HYGIENE.encode(),
+        "dagnam_core/engine.py": unavailable_module("Dataset-engine").encode(),
+        "dagnam_core/hygiene.py": unavailable_module("Data-hygiene").encode(),
         f"{dist_info}/METADATA": ("\n".join(metadata) + "\n\n" + DESCRIPTION).encode(),
         f"{dist_info}/WHEEL": ("\n".join(wheel) + "\n").encode(),
         f"{dist_info}/licenses/LICENSE": Path("LICENSE").read_bytes(),

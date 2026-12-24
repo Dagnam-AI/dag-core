@@ -1,4 +1,5 @@
-from collections.abc import Iterable, Sequence
+from collections.abc import Callable, Iterable, Sequence
+from typing import Any
 
 __all__ = [
     "CORE_API",
@@ -16,7 +17,7 @@ __all__ = [
 ]
 
 CORE_API: int
-"""The binding contract version: 2 since the tables follow the interpreter's Unicode version."""
+"""The binding contract version: 3 since `near_duplicates` takes `pair`."""
 
 UNICODE_VERSION: str
 """`unicodedata.unidata_version` of the interpreter that imported the package, as it spells it."""
@@ -79,11 +80,18 @@ def minhash_signature(shingles: Iterable[str]) -> tuple[int, ...]:
     """
 
 def near_duplicates(
-    texts: Sequence[str], threshold: float
-) -> tuple[list[int], list[tuple[int, int, float]]]:
+    texts: Sequence[str],
+    threshold: float,
+    *,
+    pair: Callable[[int, int, float], object] | None = None,
+) -> tuple[list[int], list[Any]]:
     """The indices of every text that duplicates an earlier one, and each verified pair.
 
     Pairs are `(earlier, later, similarity)`. The lowest index of a cluster is never reported.
+    With `pair`, each verified pair is `pair(earlier, later, similarity)` in place of the
+    3-tuple, called in the same order with the same shared `int` and `float` objects. An
+    exception from `pair` propagates and nothing is returned. `pair` is not checked before it
+    is called: one that is not callable raises `TypeError` only when there is a pair to build.
 
     `texts` must be normalised exactly like the reference's `row_text`: casefolded, punctuation
     removed, a single space between words. Only the space separates words here, so other
@@ -110,8 +118,9 @@ def near_duplicates(
     bytes on CPython 3.12 and 3.13, about 91 on 3.14 and about 99 on the free-threaded 3.14t
     (the larger object header): 3,000 identical texts (4.5 million pairs) peak at 362 MB resident
     and a result of exactly `MAX_PAIRS` pairs at 1,491 MB (3.12), measured in a fresh process, at
-    or below the pure-Python reference's 382 MB and 1,541 MB. A caller that wraps each pair in an
-    object of its own pays for that on top. `MAX_PAIRS` bounds it.
+    or below the pure-Python reference's 382 MB and 1,541 MB. A caller that wants objects of its
+    own passes `pair`: a pair then costs that object and the list slot, and no tuple. `MAX_PAIRS`
+    bounds it.
 
     The call releases the GIL. A Ctrl+C is seen once the counting walk has finished, between the
     chunks the result is built from, not during the walk.

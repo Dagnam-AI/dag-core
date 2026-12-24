@@ -116,8 +116,8 @@ fn cases<T: DeserializeOwned>(name: &str) -> Vec<T> {
 }
 
 #[test]
-fn the_core_api_version_is_two() {
-    assert_eq!(dagnam_hygiene::core_api(), 2);
+fn the_core_api_version_is_three() {
+    assert_eq!(dagnam_hygiene::core_api(), 3);
 }
 
 #[test]

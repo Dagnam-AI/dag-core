@@ -152,3 +152,15 @@ The distinct shingle sets of the pinned tables, the planted inputs and the empty
 (an all-`2^64 - 1` signature), plus sets that are no text's shingles: duplicates
 (`["a", "a"]`), an astral shingle, one with a tab, a 5,000-character shingle and a
 3,000-shingle set.
+
+## The engine's corpus
+
+`engine_encode_text.jsonl` and `engine_assign_units.jsonl` are not part of the export above.
+`scripts/gen_engine_corpus.py` of this repository writes them from its own `reference` and `unit`
+functions (standard library only), and `--check`, which the gate runs, verifies them. Never
+hand-edit them.
+
+| file | line | cases |
+|---|---|---|
+| `engine_encode_text.jsonl` | `{"name": str, "texts": [str], "vocab": int, "length": int, "ids": [[int]]}`, one row of ids per text. A case marked `"python_only": true` holds a lone surrogate, which no UTF-8 binding can read: `ids` is Python's answer, `null` where Python raises | 1056 |
+| `engine_assign_units.jsonl` | `{"prefix": str, "identity": str, "unit": str}`: `unit` is the `float.hex` of the number of `prefix + identity` | 1040 |

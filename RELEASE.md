@@ -84,8 +84,8 @@ PyPI takes no version back, so every step before the last is there to stop a bad
   or workflow change means a new patch version, because PyPI never lets a file name be reused.
 - **The stub is part of every release.** `dagnam_core-X.Y.Z-py3-none-any.whl` (built by
   `.github/scripts/build_stub_wheel.py`, stdlib only, byte-reproducible) is what pip and uv install
-  where no native wheel fits, instead of building the sdist; its `dagnam_core.hygiene` raises
-  `ImportError`, which `dagnam-contracts` catches. A wheel is preferred to an sdist and a native
+  where no native wheel fits, instead of building the sdist; its `dagnam_core.hygiene` and
+  `dagnam_core.engine` raise `ImportError`, which the callers catch. A wheel is preferred to an sdist and a native
   wheel to this one, so supported platforms are unaffected. `--no-binary` still asks for the sdist.
   Upload order protects the window: twine uploads the wheels before the sdist, and the file glob
   puts the `cp3...` wheels before `py3-none-any`, so the stub lands after the native wheels and the
@@ -112,7 +112,7 @@ From a neutral directory (not this checkout), in a fresh environment, with `X.Y.
 cd "$(mktemp -d)"
 uv venv --python 3.12 && . .venv/bin/activate
 uv pip install --refresh dagnam-core==X.Y.Z
-python -c "from dagnam_core import hygiene; print(hygiene.CORE_API)"   # prints 2
+python -c "from dagnam_core import hygiene; print(hygiene.CORE_API)"   # prints 3
 ```
 
 PyPI's index can lag an upload by a few minutes; retry the install with `--refresh` before

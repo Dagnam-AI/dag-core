@@ -39,7 +39,7 @@ cargo deny --locked check
 cargo deny --manifest-path fuzz/Cargo.toml --locked check
 cargo machete fuzz
 cargo machete
-cargo llvm-cov nextest --locked -p dagnam-hygiene \
+cargo llvm-cov nextest --locked -p dagnam-hygiene -p dagnam-engine \
   --fail-under-lines 100 --fail-under-regions 100 --fail-under-functions 100
 
 # --- mutants: needs origin/main to diff against; CI fetches full history
@@ -49,20 +49,23 @@ if ! git rev-parse --verify -q origin/main >/dev/null; then
 fi
 diff_file=$(mktemp)
 trap 'rm -f "$diff_file"' EXIT
-git diff origin/main...HEAD -- crates/hygiene >"$diff_file"
+git diff origin/main...HEAD -- crates/hygiene crates/engine >"$diff_file"
 if [ -s "$diff_file" ]; then
   # A mutant that stops a loop advancing can fill memory in seconds and take the runner down;
   # memguard kills such a process, and a test that is killed has caught its mutant.
   scripts/memguard.sh "${DAGNAM_MUTANT_RSS_MB:-3000}" "${DAGNAM_MUTANT_TOTAL_MB:-10000}" \
-    cargo mutants -p dagnam-hygiene --in-diff "$diff_file" --cargo-arg=--locked \
+    cargo mutants -p dagnam-hygiene -p dagnam-engine --in-diff "$diff_file" --cargo-arg=--locked \
     --jobs "${DAGNAM_MUTANTS_JOBS:-3}"
 else
-  echo "no change under crates/hygiene against origin/main; nothing to mutate"
+  echo "no change under crates/hygiene or crates/engine against origin/main; nothing to mutate"
 fi
 # --- end mutants
 
 shellcheck scripts/*.sh
 
+# scripts/gen_engine_corpus.py writes the engine's corpora with the standard library; its `--check`
+# pins the files the Rust and wheel tests read.
+#
 # scripts/gen_py_classes.py is linted and type-checked here, and its `--check` runs under this
 # venv's interpreter, Python 3.12 (Unicode 15.0): the 15.0 table and its corpus/classes.jsonl line
 # are what that interpreter writes. The 15.1 and 16.0 tables need 3.13 and 3.14, which the gate
@@ -72,10 +75,11 @@ shellcheck scripts/*.sh
 .venv-gate/bin/ruff check python tests scripts .github/scripts
 .venv-gate/bin/ruff format --check python tests scripts .github/scripts
 .venv-gate/bin/python scripts/gen_py_classes.py --check
+.venv-gate/bin/python scripts/gen_engine_corpus.py --check
 rm -rf target/wheels
 .venv-gate/bin/maturin build --locked --release --out target/wheels
 uv pip install --python .venv-gate --force-reinstall target/wheels/dagnam_core-*.whl
 .venv-gate/bin/pyright --pythonpath .venv-gate/bin/python
-(cd tests && ../.venv-gate/bin/python -m mypy.stubtest dagnam_core.hygiene dagnam_core._native) # stub matches the wheel
+(cd tests && ../.venv-gate/bin/python -m mypy.stubtest dagnam_core.hygiene dagnam_core.engine dagnam_core._native) # stub matches the wheel
 (cd tests && ../.venv-gate/bin/python -m pytest -q .)
 .venv-gate/bin/python -m unittest discover -s .github/scripts # the release file checks

@@ -4,6 +4,7 @@ The peak resident set of the process is the figure a caller pays: it holds the R
 Python result together. A process is started per case because a peak cannot be reset.
 """
 
+import dataclasses
 import subprocess
 import sys
 from typing import Any
@@ -49,13 +50,17 @@ if sys.platform == "win32":
         ):
             raise ctypes.WinError()
         return counters.PeakWorkingSetSize
+elif sys.platform == "linux":
+    # Not `ru_maxrss`: Linux keeps it across exec, so a child would start at the peak of the
+    # test process that spawned it, and growth under that peak would read as nothing.
+    def peak():
+        with open("/proc/self/status") as status:
+            return next(int(line.split()[1]) * 1024 for line in status if line.startswith("VmHWM:"))
 else:
     import resource
 
     def peak():
-        # Bytes on macOS, kibibytes on Linux.
-        rss = resource.getrusage(resource.RUSAGE_SELF).ru_maxrss
-        return rss if sys.platform == "darwin" else rss * 1024
+        return resource.getrusage(resource.RUSAGE_SELF).ru_maxrss  # bytes on macOS
 
 {setup}
 before = peak()
@@ -93,15 +98,16 @@ def test_a_count_past_the_most_is_refused_before_the_items_are_read() -> None:
 
 
 def test_the_pairs_of_identical_texts_share_their_numbers() -> None:
-    duplicates, pairs = hygiene.near_duplicates(["a b c d"] * 30, 0.9)
-    assert len(pairs) == 435
+    # More texts than CPython has cached ints (up to 256), which would look shared anyway.
+    duplicates, pairs = hygiene.near_duplicates(["a b c d"] * 400, 0.9)
+    assert len(pairs) == 79_800
     firsts = {id(pair[0]) for pair in pairs}
-    assert len(firsts) == 29  # one int per text index, however many pairs it is in
+    assert len(firsts) == 399  # one int per text index, however many pairs it is in
     assert len({id(pair[2]) for pair in pairs}) == 1
     assert {id(pair[1]) for pair in pairs} <= {id(pair[0]) for pair in pairs} | {
         id(i) for i in duplicates
     }
-    assert duplicates == list(range(1, 30))
+    assert duplicates == list(range(1, 400))
 
 
 def test_three_thousand_identical_texts_stay_near_the_size_of_their_result() -> None:
@@ -120,3 +126,36 @@ def test_three_thousand_identical_texts_stay_near_the_size_of_their_result() -> 
         "hygiene.near_duplicates(texts, 0.9)",
     )
     assert after - before < per_pair * 1.35 * pairs + 32 * 1024 * 1024
+
+
+@dataclasses.dataclass(frozen=True, slots=True)
+class _Pair:
+    """The shape of the object a caller makes of a pair: three slots."""
+
+    kept: int
+    duplicate: int
+    similarity: float
+
+
+_PAIR_IN_THE_PROBE = """
+import dataclasses
+
+@dataclasses.dataclass(frozen=True, slots=True)
+class Pair:
+    kept: int
+    duplicate: int
+    similarity: float
+
+texts = ['a b c d'] * 3000
+"""
+
+
+def test_pairs_built_by_the_caller_cost_no_tuple_beside_them() -> None:
+    # The same 4,498,500 pairs, each handed to `pair`. A pair is then the caller's object and its
+    # slot in the list; a 3-tuple kept beside it (72 bytes or more) would exceed this budget.
+    # The factor is wider than the tuples' above: free-threaded 3.14 on an x86_64 macOS runner grew
+    # 97 bytes a pair against getsizeof + 8 = 64 (x1.52). A kept tuple would make it about 170.
+    pairs = 4_498_500
+    per_pair = sys.getsizeof(_Pair(0, 0, 0.0)) + 8
+    before, after = _peaks(_PAIR_IN_THE_PROBE, "hygiene.near_duplicates(texts, 0.9, pair=Pair)")
+    assert after - before < per_pair * 1.7 * pairs + 32 * 1024 * 1024
