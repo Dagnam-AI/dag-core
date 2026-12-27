@@ -329,7 +329,7 @@ jobs:
             /tmp/venv/bin/python -m pytest -q -p no:cacheprovider .
             /tmp/venv/bin/python -W error -c "import sys, dagnam_core._native; assert sys._is_gil_enabled() is False"'
 
-  # The selection the stub exists for, with the 16 files of this run as the only index: a
+  # The selection the stub exists for, with the 14 files of this run as the only index: a
   # supported interpreter must install its NATIVE wheel, free-threaded 3.13 (no native wheel)
   # must install the STUB and must not build the sdist, with both pip and uv. A wrong tag, a
   # missing stub or a resolver that prefers the sdist fails here, before anything is uploaded.
@@ -365,9 +365,9 @@ jobs:
         with:
           version: ${{ env.UV_VERSION }}
           enable-cache: false
-      - name: Install dagnam-core from the 16 files only, with pip and with uv
+      - name: Install dagnam-core from the 14 files only, with pip and with uv
         run: |
-          test "$(find links -type f | wc -l)" -eq 16
+          test "$(find links -type f | wc -l)" -eq 14
           for tool in pip uv; do
             uv venv --seed --python "$PY" ".venv-$tool"
             if [ "$tool" = pip ]; then
