@@ -1,6 +1,6 @@
 """Release file checks for release.yml: what may be published, and TestPyPI parity.
 
-    release_dist.py verify STAGE OUT   every artifact in STAGE is one of the 16 expected, with
+    release_dist.py verify STAGE OUT   every artifact in STAGE is one of the 14 expected, with
                                        exactly the expected file; the files are copied to OUT
     release_dist.py compare DIST       TestPyPI serves exactly DIST's files, byte for byte
 
@@ -25,7 +25,6 @@ PLATFORMS = {
     "linux-aarch64-gnu": r"manylinux_2_17_aarch64(?:\.manylinux2014_aarch64)?",
     "linux-x86_64-musl": r"musllinux_1_2_x86_64",
     "linux-aarch64-musl": r"musllinux_1_2_aarch64",
-    "macos-x86_64": r"macosx_\d+_\d+_x86_64",
     "macos-aarch64": r"macosx_\d+_\d+_arm64",
     "windows-x86_64": r"win_amd64",
 }

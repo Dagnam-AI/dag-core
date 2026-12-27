@@ -18,10 +18,9 @@ native wheel and takes the stub.
 |---|---|---|
 | Linux x86_64, aarch64 (glibc) | `manylinux_2_17` (manylinux 2014) | glibc 2.17 and later: CentOS/RHEL 7, Amazon Linux 2, Ubuntu 16.04 and later, Debian 8 and later |
 | Linux x86_64, aarch64 (musl) | `musllinux_1_2` | musl 1.2 and later: Alpine 3.13 and later |
-| macOS x86_64 | `macosx_*_x86_64` | the macOS version in the wheel's tag and later |
 | macOS arm64 | `macosx_*_arm64` | the macOS version in the wheel's tag and later |
 | Windows x86_64 | `win_amd64` | 64-bit Windows |
-| any other interpreter or platform (free-threaded 3.13, PyPy 3.12 and later, Windows arm64, a glibc older than 2.17, ...) | `py3-none-any` stub | installs, but `import dagnam_core.hygiene` and `import dagnam_core.engine` raise `ImportError`; callers then use their pure-Python code |
+| any other interpreter or platform (free-threaded 3.13, PyPy 3.12 and later, Intel Macs, Windows arm64, a glibc older than 2.17, ...) | `py3-none-any` stub | installs, but `import dagnam_core.hygiene` and `import dagnam_core.engine` raise `ImportError`; callers then use their pure-Python code |
 
 Releases: [RELEASE.md](RELEASE.md), [CHANGELOG.md](CHANGELOG.md).
 

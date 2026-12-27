@@ -3,6 +3,11 @@
 All notable changes to `dagnam-core` are listed here, newest first. The version is the one in
 `pyproject.toml`; a release is the tag `core/vX.Y.Z` (see RELEASE.md).
 
+## Unreleased
+
+- No native macOS x86_64 (Intel) wheel from the next release: on an Intel Mac pip installs the
+  stub wheel and callers use their pure-Python code, as on any other platform without a wheel.
+
 ## 0.3.0 - 2026-12-24
 
 - New: `dagnam_core.engine`, the loops over a dataset column, with its own contract version,
