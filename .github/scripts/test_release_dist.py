@@ -26,7 +26,6 @@ PLATFORMS = {
     "linux-aarch64-gnu": "manylinux_2_17_aarch64.manylinux2014_aarch64",
     "linux-x86_64-musl": "musllinux_1_2_x86_64",
     "linux-aarch64-musl": "musllinux_1_2_aarch64",
-    "macos-x86_64": "macosx_10_12_x86_64",
     "macos-aarch64": "macosx_11_0_arm64",
     "windows-x86_64": "win_amd64",
 }
@@ -34,7 +33,7 @@ KINDS = {"abi3": "cp312-abi3", "ft": "cp314-cp314t"}
 
 
 def artifacts() -> dict[str, str]:
-    """Artifact name -> file name: 7 platforms x 2 kinds, the sdist and the stub."""
+    """Artifact name -> file name: 6 platforms x 2 kinds, the sdist and the stub."""
     files = {
         f"dist-{platform}-{kind}": f"dagnam_core-{VERSION}-{tag}-{plat}.whl"
         for platform, plat in PLATFORMS.items()
@@ -75,15 +74,15 @@ class WorkDir(unittest.TestCase):
 
 
 class Verify(WorkDir):
-    def test_there_are_16_artifacts(self) -> None:
-        self.assertEqual(len(artifacts()), 16)
+    def test_there_are_14_artifacts(self) -> None:
+        self.assertEqual(len(artifacts()), 14)
         self.assertEqual(sorted(release_dist.expected(VERSION)), sorted(artifacts()))
 
     def test_exactly_the_expected_artifacts_pass_and_are_copied_out(self) -> None:
         stage = self.stage(artifacts())
         with contextlib.redirect_stdout(io.StringIO()) as out:
             release_dist.verify(stage, self.root / "out")
-        self.assertEqual(out.getvalue().strip(), "16 artifacts, 16 files, all expected")
+        self.assertEqual(out.getvalue().strip(), "14 artifacts, 14 files, all expected")
         self.assertEqual(
             sorted(p.name for p in (self.root / "out").iterdir()), sorted(artifacts().values())
         )

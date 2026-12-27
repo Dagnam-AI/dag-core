@@ -17,7 +17,7 @@ platform: `abi3` and free-threaded 3.14t), the sdist and the pure-Python stub wh
 wheel into a clean environment on its own platform and runs `tests/` (the glibc wheels also inside
 the manylinux2014 image, glibc 2.17); proves with pip and uv, from those files alone, that
 supported interpreters install the native wheel and free-threaded 3.13 the stub, never a build of
-the sdist; checks the release is exactly the 16 expected files; attests them; publishes to
+the sdist; checks the release is exactly the 14 expected files; attests them; publishes to
 TestPyPI, checks TestPyPI serves the same bytes, installs from there (it must be the native
 wheel) and runs it; and only then publishes to PyPI through the `pypi` environment (trusted
 publishing, no token secrets).
@@ -131,7 +131,7 @@ and `.github/ci-build-requirements.txt`).
   (unpinned; patchelf rewrites the shipped `.so`) and `pip install --user cffi`, and it forwards
   the run's `ACTIONS_*` variables into the container. The Linux wheels are therefore only as
   trustworthy as these tools. Mitigations: the images are pinned by digest, and `collect` accepts
-  only the 16 expected files.
+  only the 14 expected files.
 - **Container image digests are refreshed by hand.** The build and glibc-test images
   (`manylinux2014`, `manylinux2014-cross`, `rust-musl-cross`) are pinned to the digests in
   `release-build.yml`; they are re-resolved and re-rehearsed when the workflow changes, not on a
