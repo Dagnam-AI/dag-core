@@ -179,7 +179,7 @@ jobs:
           PY
       # What a user without a wheel gets: the sdist is built from a COPY, with the hash-pinned
       # maturin and pytest. The compiler is forced to the pin because the crates declare
-      # rust-version 1.99: a user needs one that new, and the test must not pass on an older one.
+      # rust-version 1.101: a user needs one that new, and the test must not pass on an older one.
       - name: Build the sdist copy in a clean environment and run the tests
         env:
           DAGNAM_EXPECT_UNICODE: "15.0.0"
