@@ -11,7 +11,9 @@ on:
 permissions: {}
 
 env:
-  MATURIN_VERSION: v1.17.2 # the maturin that builds the wheels and the sdist
+  # Held at 1.15.0: 1.17.2 writes the two manylinux tags of a wheel name in the other order,
+  # which .github/scripts/release_dist.py refuses. Move both pins and that script together.
+  MATURIN_VERSION: v1.15.0 # the maturin that builds the wheels and the sdist
   UV_VERSION: "0.13.17" # keep equal to UV_VERSION in release.yml and to the uv image tag below
 
 jobs:
